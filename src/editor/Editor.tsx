@@ -4,7 +4,20 @@ import { defaults, FEATHER_DEFAULTS, resolveConfig } from '../core/defaults'
 import { anchorRect, type PreviewPath } from '../core/engine'
 import { engine, mergeConfig, registry, type RegistryEntry } from '../core/registry'
 import type { Cannon, ConfettiConfig, FeatherConfig, ResolvedConfig } from '../core/types'
+import { PHYSICS_LABELS, physics, type PhysicsName } from '../presets/physics'
 import { CSS } from './styles'
+
+/** Which physics preset the current values match, or '' for custom. */
+function physicsMatch(cfg: ResolvedConfig): PhysicsName | '' {
+  for (const k of Object.keys(physics) as PhysicsName[]) {
+    const p = physics[k]
+    if (cfg.motion !== p.motion) continue
+    if (p.motion === 'tumble' && (cfg.gravity !== p.gravity || cfg.drag !== p.drag || cfg.flutter !== p.flutter || cfg.spin !== p.spin)) continue
+    if (p.motion === 'feather' && (Object.keys(p.feather) as (keyof typeof p.feather)[]).some((f) => cfg.feather[f] !== p.feather[f])) continue
+    return k
+  }
+  return ''
+}
 
 export interface ConfettiEditorProps {
   /** Toggle shortcut. Default `alt+c` (⌥C). */
@@ -688,27 +701,27 @@ function EntryControls({
 
       <div className="rcc-section">
         <span className="rcc-label">Pieces</span>
-        <div className="rcc-row" title="Override every shape's motion">
-          <span className="rcc-note rcc-grow">Motion</span>
-          {(
-            [
-              [undefined, 'Shapes'],
-              ['tumble', 'Tumble'],
-              ['feather', 'Feather'],
-            ] as const
-          ).map(([m, label]) => (
-            <button
-              key={label}
-              className={`rcc-btn${cfg.motion === m ? ' rcc-on' : ''}`}
-              title={m ? `Every piece uses ${m} physics` : 'Each shape uses its own motion'}
-              onClick={() => {
-                update({ motion: m })
-                if (autoFire) onFire()
-              }}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="rcc-row" title="Physics preset: sets motion, gravity, drag, flutter, spin and feather settings">
+          <span className="rcc-note rcc-grow">Physics</span>
+          <select
+            className="rcc-select"
+            value={physicsMatch(cfg)}
+            onChange={(e) => {
+              const p = physics[e.target.value as PhysicsName]
+              if (!p) return
+              update({ motion: p.motion, gravity: p.gravity, drag: p.drag, flutter: p.flutter, spin: p.spin, feather: { ...p.feather } })
+              if (autoFire) onFire()
+            }}
+          >
+            <option value="" disabled>
+              {cfg.motion ? 'Custom' : 'From shapes'}
+            </option>
+            {(Object.keys(physics) as PhysicsName[]).map((k) => (
+              <option key={k} value={k}>
+                {PHYSICS_LABELS[k]}
+              </option>
+            ))}
+          </select>
         </div>
         {NUM_FIELDS.slice(0, 3).map((f) => (
           <Field key={f.key} label={f.label} min={f.min} max={f.max} step={f.step} value={cfg[f.key]} changed={cfg[f.key] !== base[f.key]} onChange={(v) => update({ [f.key]: v })} onCommit={commit} />

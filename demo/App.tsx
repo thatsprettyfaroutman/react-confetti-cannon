@@ -1,92 +1,46 @@
 import { useEffect, useRef, useState } from 'react'
-import { circle, defineConfetti, emoji, rect, stats, streamer, useConfetti, type ConfettiStats } from '../src'
+import { PHYSICS_LABELS, physics, stats, styles, useConfetti, type Cannon, type ConfettiConfig, type ConfettiStats, type PhysicsName } from '../src'
 import { ConfettiEditor } from '../src/editor'
-import { feather, hasBrandFeather } from './feathers'
+import { brandStyle } from './feathers'
 
-const BRAND = ['#8383D2', '#3A3AA1', '#40B84C', '#137547', '#FFFFFF']
+const STYLES: Record<string, { label: string; config: ConfettiConfig }> = {
+  ...(brandStyle ? { brand: { label: 'SafetyWing feathers', config: brandStyle } } : {}),
+  confetti: { label: 'Confetti', config: styles.confetti },
+  pastel: { label: 'Pastel', config: styles.pastel },
+  metallic: { label: 'Metallic', config: styles.metallic },
+  feathers: { label: 'Feathers', config: styles.feathers },
+  emoji: { label: 'Emoji', config: styles.emoji },
+}
 
-const classic = defineConfetti({
-  cannons: [
-    { x: 0, y: 1, angle: 35, spread: 40, power: 4.4 },
-    { x: 1, y: 1, angle: -35, spread: 40, power: 4.4 },
-  ],
-  burst: 110,
-  stream: 70,
-  streamDuration: 1.2,
-  shapes: [rect(), rect({ aspect: 1, weight: 0.5 }), circle({ weight: 0.4 }), streamer({ weight: 0.35, scale: 1.6 })],
-})
+const CORNERS: Cannon[] = [
+  { x: 0.04, y: 1, angle: 28, spread: 36, power: 4 },
+  { x: 0.96, y: 1, angle: -28, spread: 36, power: 4 },
+]
+const STRESS: Cannon[] = [
+  { x: 0.25, y: 1, angle: 8, spread: 60, power: 4.4 },
+  { x: 0.75, y: 1, angle: -8, spread: 60, power: 4.4 },
+]
+const POP: Cannon[] = [{ x: 0.5, y: 0.5, angle: 0, spread: 360, power: 1.1 }]
 
-const feathers = defineConfetti({
-  cannons: [
-    { x: 0.1, y: 1, angle: 18, spread: 30, power: 3.6 },
-    { x: 0.9, y: 1, angle: -18, spread: 30, power: 3.6 },
-  ],
-  burst: 45,
-  stream: 40,
-  streamDuration: 1.5,
-  size: [18, 30],
-  gravity: 0.8,
-  lifetime: 16,
-  shapes: [
-    feather({
-      colors: [
-        ...BRAND.slice(0, 4),
-        { gradient: ['#8383D2', '#3A3AA1'] },
-        { gradient: ['#40B84C', '#137547'], angle: 20 },
-      ],
-    }),
-  ],
-})
-
-// Same feathers with the regular paper-confetti physics, for comparison.
-const feathersClassic = defineConfetti({
-  ...feathers,
-  motion: 'tumble',
-  drag: 4,
-  flutter: 1.2,
-  spin: 0.6,
-})
-
-const pop = defineConfetti({
-  cannons: [{ x: 0.5, y: 0.5, angle: 0, spread: 360, power: 1.1 }],
-  burst: 70,
-  size: [6, 12],
-  drag: 4.5,
-  colors: BRAND,
-  shapes: [rect({ radius: 0.3 }), circle(), feather({ scale: 1.8, weight: 0.5 })],
-})
-
-const emojis = defineConfetti({
-  cannons: [{ x: 0.5, y: 1, angle: 0, spread: 70, power: 4.6 }],
-  burst: 50,
-  size: [22, 36],
-  spin: 0.4,
-  shapes: [emoji('🎉'), emoji('✨', { weight: 0.6 }), emoji('🪶', { motion: 'feather' })],
-})
-
-const stress = defineConfetti({
-  cannons: [
-    { x: 0.25, y: 1, angle: 8, spread: 60, power: 4.6 },
-    { x: 0.75, y: 1, angle: -8, spread: 60, power: 4.6 },
-  ],
-  burst: 1500,
-  shapes: [rect(), circle({ weight: 0.4 }), streamer({ weight: 0.3, scale: 1.5 })],
-})
+/** useState persisted in localStorage, so reloads keep your picks. */
+function useStored<T extends string>(key: string, initial: T, valid: (v: string) => boolean) {
+  const [value, setValue] = useState<T>(() => {
+    const v = localStorage.getItem(`demo:${key}`)
+    return v && valid(v) ? (v as T) : initial
+  })
+  return [value, (v: T) => (localStorage.setItem(`demo:${key}`, v), setValue(v))] as const
+}
 
 export function App() {
   const buttonRef = useRef<HTMLButtonElement>(null)
-  const presets = [
-    { title: 'Classic', note: 'Two corner cannons, burst + stream', ...useConfetti(classic, { name: 'classic' }) },
-    {
-      title: 'Feathers',
-      note: hasBrandFeather ? 'Brand feather, 3D feather physics' : 'Generic feather (add demo/private/*feather*.svg)',
-      ...useConfetti(feathers, { name: 'feathers' }),
-    },
-    { title: 'Feathers · classic', note: 'Same feathers, paper-confetti physics', ...useConfetti(feathersClassic, { name: 'feathers classic' }) },
-    { title: 'Emoji', note: '🎉 ✨ 🪶 as pieces', ...useConfetti(emojis, { name: 'emoji' }) },
-    { title: 'Stress', note: '3000 pieces at once', ...useConfetti(stress, { name: 'stress' }) },
-  ]
-  const signup = useConfetti(pop, { name: 'button pop', anchor: buttonRef })
+  const [styleKey, setStyleKey] = useStored<string>('style', 'confetti', (v) => v in STYLES)
+  const [physicsKey, setPhysicsKey] = useStored<PhysicsName>('physics', 'paper', (v) => v in physics)
+  const style = STYLES[styleKey].config
+  const phys = physics[physicsKey]
+
+  const main = useConfetti({ ...style, ...phys, cannons: CORNERS }, { name: 'main' })
+  const pop = useConfetti({ ...style, ...phys, cannons: POP, burst: 60, stream: 0 }, { name: 'button pop', anchor: buttonRef })
+  const stress = useConfetti({ ...style, ...phys, cannons: STRESS, burst: 1500, stream: 0 }, { name: 'stress' })
 
   return (
     <>
@@ -94,23 +48,45 @@ export function App() {
         <header>
           <h1>react-confetti-cannon</h1>
           <p className="lead">
-            Press <kbd>⌥C</kbd> (or the 🎉 button) to open the editor. Drag cannons, tune, then <em>Copy config</em>.
+            Pick a style and physics, fire. Press <kbd>⌥C</kbd> (or the 🎉 button) for the editor.
           </p>
         </header>
 
-        <div className="presets">
-          {presets.map((p) => (
-            <button key={p.title} className="preset" onClick={() => p.fire()}>
-              <strong>{p.title}</strong>
-              <span>{p.note}</span>
+        <section className="controls">
+          <label className="field">
+            <span>Style</span>
+            <select value={styleKey} onChange={(e) => setStyleKey(e.target.value)}>
+              {Object.entries(STYLES).map(([k, s]) => (
+                <option key={k} value={k}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>Physics</span>
+            <select value={physicsKey} onChange={(e) => setPhysicsKey(e.target.value as PhysicsName)}>
+              {(Object.keys(physics) as PhysicsName[]).map((k) => (
+                <option key={k} value={k}>
+                  {PHYSICS_LABELS[k]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="actions">
+            <button className="cta" onClick={() => main.fire()}>
+              Fire
             </button>
-          ))}
-        </div>
+            <button className="ghost" title="3000 pieces at once" onClick={() => stress.fire()}>
+              Stress ×3000
+            </button>
+          </div>
+        </section>
 
         <section className="card">
           <strong>Anchored to an element</strong>
           <p>This cannon lives inside the button, so it follows the layout and scrolling.</p>
-          <button ref={buttonRef} className="cta" onClick={() => signup.fire()}>
+          <button ref={buttonRef} className="cta" onClick={() => pop.fire()}>
             You're covered!
           </button>
         </section>

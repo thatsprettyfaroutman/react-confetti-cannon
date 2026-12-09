@@ -1,20 +1,14 @@
-import { path, svg, type Shape, type ShapeOptions } from '../src'
+import { styles, svg, type ConfettiConfig } from '../src'
 
-// Brand assets live in demo/private (gitignored). Without them the demo
-// falls back to a generic feather drawn here.
+// Brand assets live in demo/private (gitignored), so the public repo never
+// ships them. Without them the brand style simply doesn't appear.
 const privateSvgs = import.meta.glob<string>('./private/*.svg', { query: '?raw', import: 'default', eager: true })
 const brandFeather = Object.entries(privateSvgs).find(([file]) => /feather/i.test(file))?.[1]
 
-const GENERIC_FEATHER = [
-  // vane
-  'M12 1C18.5 6 21 15 19 24c-1.6 7-5 12-6.6 15.5L12 40l-.4-.5C10 36 6.6 31 5 24 3 15 5.5 6 12 1Z',
-  // quill
-  'M11.4 8h1.2l.5 38h-2.2Z',
-]
+const BRAND = ['#8383D2', '#3A3AA1', '#40B84C', '#137547']
 
-export const hasBrandFeather = Boolean(brandFeather)
-
-export const feather = (opts: ShapeOptions = {}): Shape =>
-  brandFeather
-    ? svg(brandFeather, { motion: 'feather', ...opts })
-    : path(GENERIC_FEATHER, { viewBox: [24, 46], motion: 'feather', ...opts })
+export const brandStyle: ConfettiConfig | undefined = brandFeather ? {
+  ...styles.feathers,
+  shapes: [svg(brandFeather, { motion: 'feather' })],
+  colors: [...BRAND, { gradient: ['#8383D2', '#3A3AA1'] }, { gradient: ['#40B84C', '#137547'], angle: 20 }],
+} : undefined
