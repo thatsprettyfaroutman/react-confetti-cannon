@@ -7,8 +7,14 @@ const brandFeather = Object.entries(privateSvgs).find(([file]) => /feather/i.tes
 
 const BRAND = ['#8383D2', '#3A3AA1', '#40B84C', '#137547']
 
-export const brandStyle: ConfettiConfig | undefined = brandFeather ? {
+const brandShape = brandFeather ? svg(brandFeather, { motion: 'feather' }) : undefined
+
+/** SafetyWing feather in the same bright palette as the paper confetti. */
+export const brandStyle: ConfettiConfig | undefined = brandShape && { ...styles.feathers, shapes: [brandShape] }
+
+/** SafetyWing feather in brand colours. */
+export const brandColorsStyle: ConfettiConfig | undefined = brandShape && {
   ...styles.feathers,
-  shapes: [svg(brandFeather, { motion: 'feather' })],
+  shapes: [brandShape],
   colors: [...BRAND, { gradient: ['#8383D2', '#3A3AA1'] }, { gradient: ['#40B84C', '#137547'], angle: 20 }],
-} : undefined
+}

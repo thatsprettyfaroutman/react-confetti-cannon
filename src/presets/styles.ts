@@ -55,15 +55,7 @@ export const styles = {
   },
   feathers: {
     shapes: [feather()],
-    colors: [
-      '#F3EADF',
-      '#D9C4A8',
-      '#A9C6BE',
-      '#93AECF',
-      '#CBA9C6',
-      { gradient: ['#F3EADF', '#B89B78'] },
-      { gradient: ['#C9DCEB', '#6F8FB8'] },
-    ],
+    colors: DEFAULT_COLORS,
     size: [18, 30],
     burst: 45,
     stream: 40,

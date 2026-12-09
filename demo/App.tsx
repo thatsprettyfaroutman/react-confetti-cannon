@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { ConfettiLayer, PHYSICS_LABELS, physics, stats, styles, useConfetti, type Cannon, type ConfettiConfig, type ConfettiStats, type PhysicsName } from '../src'
 import { ConfettiEditor } from '../src/editor'
-import { brandStyle } from './feathers'
+import { brandColorsStyle, brandStyle } from './feathers'
 
 const STYLES: Record<string, { label: string; config: ConfettiConfig }> = {
   ...(brandStyle ? { brand: { label: 'SafetyWing feathers', config: brandStyle } } : {}),
+  ...(brandColorsStyle ? { brandColors: { label: 'SafetyWing feathers · brand colours', config: brandColorsStyle } } : {}),
   confetti: { label: 'Confetti', config: styles.confetti },
   pastel: { label: 'Pastel', config: styles.pastel },
   metallic: { label: 'Metallic', config: styles.metallic },
