@@ -28,11 +28,14 @@ export const defaults = (): ResolvedConfig => ({
 })
 
 export const FEATHER_DEFAULTS: Required<FeatherConfig> = {
-  fall: 0.12,
-  glide: 4,
-  quill: 0.15,
-  spiral: 1,
-  swing: 1,
+  fall: 0.15,
+  glide: 3,
+  swing: 3.5,
+  lift: 1,
+  soften: 1,
+  curl: 0.2,
+  weight: 1,
+  roll: 0.5,
   air: 0.04,
   jet: 0.2,
 }

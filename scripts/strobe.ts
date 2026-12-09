@@ -39,13 +39,16 @@ args = { ...baseArgs, ...Object.fromEntries(panel.split(',').filter(Boolean).map
 ox = (pi % cols) * Wd * SCALE
 oy = Math.floor(pi / cols) * Hd * SCALE
 const fp: FeatherParams = {
-  fall: num('fall', 0.12),
-  glide: num('glide', 4),
-  quill: num('quill', 0.15),
-  spiral: num('spiral', 1),
+  fall: num('fall', 0.15),
+  glide: num('glide', 3),
+  swing: num('swing', 3.5),
+  lift: num('lift', 1),
+  soften: num('soften', 1),
+  curl: num('curl', 0.2),
+  weight: num('weight', 1),
+  roll: num('roll', 0.5),
   air: num('air', 0.04),
   jet: num('jet', 0.2),
-  swing: num('swing', 1),
 }
 const meta: FeatherMeta =
   args.shape === 'sym'
@@ -88,22 +91,14 @@ for (let k = 0; k < n; k++) {
     stepFeather(d, 0, dt, t)
     plot(d[P.X], d[P.Y], c[0] * 0.5, c[1] * 0.5, c[2] * 0.5)
     if (f % 6 === 0) {
-      // projected shaft (tip -> quill) of the feather
-      const q = [d[P.QW], d[P.QX], d[P.QY], d[P.QZ]]
-      const [w, x, y, z] = q
-      const ux = 1 - 2 * (y * y + z * z), uy = 2 * (x * y + w * z)
-      const vx = 2 * (x * y - w * z), vy = 1 - 2 * (x * x + z * z)
-      const pt = (qx: number, qy: number) => [
-        d[P.X] + (qx - d[P.MQX]) * qw * ux + (qy - d[P.MQY]) * qh * vx,
-        d[P.Y] + (qx - d[P.MQX]) * qw * uy + (qy - d[P.MQY]) * qh * vy,
-      ]
-      const a = pt(meta.tx, meta.ty)
-      const b = pt(meta.bx, meta.by)
-      const cc = pt(meta.cx - 0.25, meta.cy)
-      const cd = pt(meta.cx + 0.25, meta.cy)
-      line(a[0], a[1], b[0], b[1], c)
-      line(cc[0], cc[1], cd[0], cd[1], c.map((v) => v * 0.6))
-      plot(b[0], b[1], 255, 255, 255)
+      // shaft (tip -> quill) at angle TH, centred on the particle; vane width across it
+      const th = d[P.TH]
+      const L = d[P.SIZE] / 2
+      const cx = Math.cos(th) * L, cy = Math.sin(th) * L
+      line(d[P.X] - cx, d[P.Y] - cy, d[P.X] + cx, d[P.Y] + cy, c)
+      plot(d[P.X] + cx, d[P.Y] + cy, 255, 255, 255)
+      const wv = 5 * Math.abs(Math.cos(d[P.ROLL]))
+      line(d[P.X] + Math.sin(th) * wv, d[P.Y] - Math.cos(th) * wv, d[P.X] - Math.sin(th) * wv, d[P.Y] + Math.cos(th) * wv, c.map((v) => v * 0.6))
     }
   }
 }

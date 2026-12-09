@@ -11,23 +11,29 @@ export type ColorSpec = Paint | Paint[]
 /**
  * How a piece moves.
  * - `tumble`: spins and flips like paper confetti (cheap)
- * - `feather`: 3D rigid body with plate aerodynamics: launches quill first,
- *   then glides, rocks and spirals down like a real feather
+ * - `feather`: falling-leaf aerodynamics in the screen plane: rides the cannon's
+ *   air blast, then rocks down in swings it banks into
  */
 export type Motion = 'tumble' | 'feather'
 
-/** Physics for `motion: 'feather'` pieces. */
+/** Physics for `motion: 'feather'` pieces (falling-leaf model in the screen plane). */
 export interface FeatherConfig {
-  /** Fall speed when lying flat to the air, viewport-heights/s. Default 0.12. */
+  /** Fall speed lying flat, viewport-heights/s (swinging feathers fall a bit slower). Default 0.15. */
   fall?: number
-  /** How much easier air slips along the feather than through it. Higher = longer glides. Default 4. */
+  /** Drag through the feather ÷ drag along it. Higher = longer glides. Default 3. */
   glide?: number
-  /** Share of the weight in the quill, 0–1. Higher = falls quill first, lower = flutters. Default 0.15. */
-  quill?: number
-  /** Scales how lopsided the vane is (makes it roll and spiral). 0 = symmetric. Default 1. */
-  spiral?: number
-  /** How hard a pitching feather swoops (rotational lift). Default 1. */
+  /** Swing size: aerodynamic length × the drawn feather. Wider, slower swings. Default 3.5. */
   swing?: number
+  /** Lift: how much each swing swoops up at its end. Default 1. */
+  lift?: number
+  /** Rotational damping: higher = softer, rounder rocking. Default 1. */
+  soften?: number
+  /** Vane curvature: rights the feather like a shallow bowl, keeps it rocking instead of diving. Default 0.2. */
+  curl?: number
+  /** Heavier feathers carry more momentum, swoop further and can tumble. Default 1. */
+  weight?: number
+  /** How much the vane turns around the shaft (visual only), 0–1. Default 0.5. */
+  roll?: number
   /** Random air movement, viewport-heights/s. Default 0.04. */
   air?: number
   /** How long the cannon's air blast carries feathers, seconds. Default 0.2. */

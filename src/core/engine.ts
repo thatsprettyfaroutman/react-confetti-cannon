@@ -435,7 +435,7 @@ export class Engine {
       const cells = sp.cells
       let k: number
       if (feather) {
-        featherTransform(d, o, sp.uw * size, sp.uh * size, dpr, m)
+        featherTransform(d, o, sp.uw * size, sp.uh * size, d[o + P.AGE], dpr, m)
         ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5])
         k = m[6] * 2
       } else {

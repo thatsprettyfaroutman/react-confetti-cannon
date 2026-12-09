@@ -5,7 +5,7 @@ Fast, zero-dependency confetti for React, with a visual editor for aiming the ca
 - **One shared canvas.** The animation loop runs only while pieces are flying and stops when the last one is gone. The canvas releases its memory while idle.
 - **Fast.** Pieces live in preallocated typed arrays (nothing allocated per frame). Every shape × colour is pre-rendered into a sprite atlas, so each piece costs one `drawImage`. Sizing follows devicePixelRatio, and physics is driven by frame time, so it looks the same at 60 and 120 Hz.
 - **Edit mode.** Drag cannons around the page, aim them, see the predicted arcs, tune physics, then copy the config into your code.
-- **Custom confetti.** `rect`, `circle`, `streamer`, `path` (multi-layer), `svg`, `image`, `emoji`, each with its own colours, weights and motion: `tumble` (paper) or `feather`, a real 3D rigid-body sim with plate aerodynamics.
+- **Custom confetti.** `rect`, `circle`, `streamer`, `path` (multi-layer), `svg`, `image`, `emoji`, each with its own colours, weights and motion: `tumble` (paper) or `feather` (falling-leaf aerodynamics).
 - **SSR-safe.** Works in the Next.js App Router (`'use client'` is built in).
 
 ## Install
@@ -77,24 +77,28 @@ const { fire } = useConfetti(
 
 ### Feathers
 
-`motion: 'feather'` simulates each piece as a thin plate in 3D, with:
-- drag that's much stronger through the plate than along it, so tilted feathers glide sideways
-- a centre of pressure that moves toward the leading edge, plus rotational lift and added mass, which together produce the falling-leaf swing (glide, pitch up, stall, slide back)
-- a heavy quill: they launch quill first, then settle; the vane centroid is measured from the shape's pixels, so a lopsided vane makes it roll and spiral
-- the cannon's air blast carrying them before it fades, plus gentle air currents
-- shading from the 3D orientation (pre-baked levels, still one `drawImage` per piece)
+`motion: 'feather'` uses the falling-leaf model of Andersen, Pesavento & Wang (JFM 2005) in the screen plane, with the shaft as the plate:
+- drag much stronger through the feather than along it, so a tilted feather glides
+- added mass, the Munk moment, and translational + rotational lift, which together make the swing
+- a righting moment from the vane's curvature (feathers are slightly bowl-shaped), which turns the chaotic plate into gentle pendulum-like rocking
+- the cannon's air blast carrying them before it fades, plus slow air currents
+
+Motion and rotation share the screen plane, so a feather always banks into its swing. A small visual roll around the shaft plus pre-baked shading add depth (still one `drawImage` per piece).
 
 | `feather.*` | default | |
-| ----------- | ------- | --------------------------------------------------------------- |
-| `fall`      | `0.12`  | fall speed lying flat, viewport-heights/s                       |
-| `glide`     | `4`     | drag through ÷ along the plate; higher = longer glides           |
-| `quill`     | `0.15`  | share of weight in the quill; high = falls quill first, low = flutters |
-| `swing`     | `1`     | rotational lift, how hard it swoops at the end of a swing        |
-| `spiral`    | `1`     | scales the vane's lopsidedness (0 = symmetric)                   |
-| `air`       | `0.04`  | random air currents, viewport-heights/s                          |
-| `jet`       | `0.2`   | seconds the cannon blast carries feathers                        |
+| ----------- | ------- | ------------------------------------------------------------- |
+| `fall`      | `0.15`  | fall speed lying flat, viewport-heights/s                     |
+| `swing`     | `3.5`   | swing size (aerodynamic length × drawn size): wider, slower   |
+| `glide`     | `3`     | drag through ÷ along the feather: longer glides               |
+| `lift`      | `1`     | how much each swing swoops up at its end                      |
+| `soften`    | `1`     | rotational damping: rounder, calmer rocking                   |
+| `curl`      | `0.2`   | vane curvature: keeps it rocking level instead of diving      |
+| `weight`    | `1`     | more momentum, swoops further, can tumble                     |
+| `roll`      | `0.5`   | visual turn around the shaft                                  |
+| `air`       | `0.04`  | random air currents, viewport-heights/s                       |
+| `jet`       | `0.2`   | seconds the cannon blast carries feathers                     |
 
-The quill end is found as the lowest point of the drawn shape; override with `base: [x, y]` (0–1 of the shape box). About 0.15 ms of physics per frame for 300 feathers.
+The shaft runs from the tip to the quill end, which is found as the lowest point of the drawn shape; override with `base: [x, y]` (0–1 of the shape box).
 
 ## Edit mode
 
@@ -156,5 +160,5 @@ Shape options: `weight` (spawn probability), `scale`, `colors`, `motion: 'tumble
 pnpm dev      # demo + editor at http://localhost:5181
 pnpm build
 pnpm sim      # headless feather flight metrics (node)
-pnpm strobe   # stroboscopic PNG of simulated feathers, e.g. pnpm strobe 'panels=glide=3;glide=6'
+pnpm strobe   # stroboscopic PNG of simulated feathers, e.g. pnpm strobe 'panels=swing=2;swing=5'
 ```

@@ -38,11 +38,14 @@ const NUM_FIELDS: { key: NumKey; label: string; min: number; max: number; step: 
 const TUMBLE_ONLY = new Set<NumKey>(['drag', 'flutter', 'spin'])
 
 const FEATHER_FIELDS: { key: FeatherKey; label: string; min: number; max: number; step: number; hint: string }[] = [
-  { key: 'fall', label: 'Fall speed', min: 0.02, max: 0.5, step: 0.005, hint: 'Fall speed lying flat, viewport-heights/s' },
-  { key: 'glide', label: 'Glide', min: 1, max: 20, step: 0.1, hint: 'Higher = longer sideways glides' },
-  { key: 'quill', label: 'Quill', min: 0, max: 0.9, step: 0.01, hint: 'Quill weight: high = falls quill first, low = flutters' },
-  { key: 'swing', label: 'Swing', min: 0, max: 3, step: 0.05, hint: 'Rotational lift: how hard it swoops at the end of a swing' },
-  { key: 'spiral', label: 'Spiral', min: 0, max: 3, step: 0.05, hint: 'Lopsided vane → roll and spiral. 0 = symmetric' },
+  { key: 'fall', label: 'Fall speed', min: 0.02, max: 0.6, step: 0.005, hint: 'Fall speed lying flat, viewport-heights/s' },
+  { key: 'swing', label: 'Swing size', min: 0.5, max: 8, step: 0.1, hint: 'Wider, slower swings' },
+  { key: 'glide', label: 'Glide', min: 1.2, max: 10, step: 0.1, hint: 'Higher = longer glides between swings' },
+  { key: 'lift', label: 'Lift', min: 0, max: 3, step: 0.05, hint: 'How much each swing swoops up at its end' },
+  { key: 'soften', label: 'Soften', min: 0.1, max: 5, step: 0.05, hint: 'Rotational damping: higher = rounder, calmer rocking' },
+  { key: 'curl', label: 'Curl', min: 0, max: 1, step: 0.01, hint: 'Vane curvature: keeps it rocking level instead of diving' },
+  { key: 'weight', label: 'Weight', min: 0.2, max: 4, step: 0.05, hint: 'Heavier = more momentum, swoops further, can tumble' },
+  { key: 'roll', label: 'Roll', min: 0, max: 1, step: 0.01, hint: 'Visual turn around the shaft (3D look)' },
   { key: 'air', label: 'Air', min: 0, max: 0.3, step: 0.005, hint: 'Random air currents' },
   { key: 'jet', label: 'Jet', min: 0, max: 0.6, step: 0.01, hint: 'How long the cannon blast carries feathers, s' },
 ]
