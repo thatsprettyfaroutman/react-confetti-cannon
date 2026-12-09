@@ -1,5 +1,8 @@
 import { defaultShapes } from './shapes'
-import type { ConfettiConfig, ResolvedConfig } from './types'
+import type { ConfettiConfig, FeatherConfig, ResolvedConfig } from './types'
+
+const stripUndefined = <T extends object>(o: T): Partial<T> =>
+  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>
 
 export const DEFAULT_COLORS = ['#25DEB3', '#00A8FF', '#EE295C', '#FFD43B', '#66BEEC', '#9B6DFF']
 
@@ -21,7 +24,18 @@ export const defaults = (): ResolvedConfig => ({
   lifetime: 10,
   delay: 0,
   reducedMotion: 'reduce',
+  feather: { ...FEATHER_DEFAULTS },
 })
+
+export const FEATHER_DEFAULTS: Required<FeatherConfig> = {
+  fall: 0.12,
+  glide: 4,
+  quill: 0.15,
+  spiral: 1,
+  swing: 1,
+  air: 0.04,
+  jet: 0.2,
+}
 
 export const resolveConfig = (...layers: (ConfettiConfig | undefined)[]): ResolvedConfig => {
   const out = defaults()
@@ -29,7 +43,9 @@ export const resolveConfig = (...layers: (ConfettiConfig | undefined)[]): Resolv
     if (!layer) continue
     for (const k in layer) {
       const v = layer[k as keyof ConfettiConfig]
-      if (v !== undefined) (out as Record<string, unknown>)[k] = v
+      if (v === undefined) continue
+      if (k === 'feather') out.feather = { ...out.feather, ...stripUndefined(v as FeatherConfig) }
+      else (out as Record<string, unknown>)[k] = v
     }
   }
   return out

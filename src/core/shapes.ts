@@ -23,6 +23,7 @@ const common = (opts: ShapeOptions, motion: Motion = 'tumble') => ({
   scale: opts.scale ?? 1,
   motion: opts.motion ?? motion,
   colors: opts.colors,
+  base: opts.base,
 })
 
 /** Rectangle. `aspect` = width / height. */

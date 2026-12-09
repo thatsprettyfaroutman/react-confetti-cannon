@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { defaults, resolveConfig } from '../core/defaults'
-import { anchorRect } from '../core/engine'
-import { engine, registry, type RegistryEntry } from '../core/registry'
-import type { Cannon, ConfettiConfig, ResolvedConfig } from '../core/types'
+import { defaults, FEATHER_DEFAULTS, resolveConfig } from '../core/defaults'
+import { anchorRect, type PreviewPath } from '../core/engine'
+import { engine, mergeConfig, registry, type RegistryEntry } from '../core/registry'
+import type { Cannon, ConfettiConfig, FeatherConfig, ResolvedConfig } from '../core/types'
 import { CSS } from './styles'
 
 export interface ConfettiEditorProps {
@@ -19,7 +19,8 @@ const PREFIX = 'react-confetti-cannon:'
 const PX_PER_POWER = 40
 
 type NumKey = 'burst' | 'stream' | 'streamDuration' | 'gravity' | 'drag' | 'flutter' | 'spin' | 'powerVariance' | 'lifetime'
-type Editable = Pick<ResolvedConfig, NumKey | 'cannons' | 'size'>
+type Editable = Pick<ResolvedConfig, NumKey | 'cannons' | 'size' | 'feather'>
+type FeatherKey = keyof FeatherConfig
 
 const NUM_FIELDS: { key: NumKey; label: string; min: number; max: number; step: number }[] = [
   { key: 'burst', label: 'Burst', min: 0, max: 500, step: 1 },
@@ -31,6 +32,19 @@ const NUM_FIELDS: { key: NumKey; label: string; min: number; max: number; step: 
   { key: 'spin', label: 'Spin', min: 0, max: 4, step: 0.05 },
   { key: 'powerVariance', label: 'Power var', min: 0, max: 1, step: 0.01 },
   { key: 'lifetime', label: 'Lifetime', min: 1, max: 30, step: 0.5 },
+]
+
+/** Only affect paper (tumble) pieces. */
+const TUMBLE_ONLY = new Set<NumKey>(['drag', 'flutter', 'spin'])
+
+const FEATHER_FIELDS: { key: FeatherKey; label: string; min: number; max: number; step: number; hint: string }[] = [
+  { key: 'fall', label: 'Fall speed', min: 0.02, max: 0.5, step: 0.005, hint: 'Fall speed lying flat, viewport-heights/s' },
+  { key: 'glide', label: 'Glide', min: 1, max: 20, step: 0.1, hint: 'Higher = longer sideways glides' },
+  { key: 'quill', label: 'Quill', min: 0, max: 0.9, step: 0.01, hint: 'Quill weight: high = falls quill first, low = flutters' },
+  { key: 'swing', label: 'Swing', min: 0, max: 3, step: 0.05, hint: 'Rotational lift: how hard it swoops at the end of a swing' },
+  { key: 'spiral', label: 'Spiral', min: 0, max: 3, step: 0.05, hint: 'Lopsided vane → roll and spiral. 0 = symmetric' },
+  { key: 'air', label: 'Air', min: 0, max: 0.3, step: 0.005, hint: 'Random air currents' },
+  { key: 'jet', label: 'Jet', min: 0, max: 0.6, step: 0.01, hint: 'How long the cannon blast carries feathers, s' },
 ]
 
 const CANNON_FIELDS: { key: keyof Cannon; label: string; min: number; max: number; step: number }[] = [
@@ -121,6 +135,8 @@ function toCode(cfg: Editable, code: ConfettiConfig | undefined) {
   }
   if (cfg.size[0] !== d.size[0] || cfg.size[1] !== d.size[1] || code?.size)
     lines.push(`  size: [${fmt(cfg.size[0])}, ${fmt(cfg.size[1])}],`)
+  const feather = FEATHER_FIELDS.filter(({ key }) => cfg.feather[key] !== FEATHER_DEFAULTS[key] || code?.feather?.[key] !== undefined)
+  if (feather.length) lines.push(`  feather: { ${feather.map(({ key }) => `${key}: ${fmt(cfg.feather[key])}`).join(', ')} },`)
   lines.push('}')
   return lines.join('\n')
 }
@@ -289,27 +305,12 @@ function measure(entry: RegistryEntry): Box {
   }
 }
 
-/** Where a piece flies with no sway: analytic solution for linear drag. */
-function trajectory(o: { x: number; y: number }, angle: number, speed: number, g: number, k: number, vh: number) {
-  k = Math.max(0.01, k)
-  const d = dir(angle)
-  const vx = d.x * speed
-  const vy = d.y * speed
-  const pts: string[] = []
-  for (let t = 0; t <= 5; t += 1 / 30) {
-    const e = 1 - Math.exp(-k * t)
-    const x = o.x + (vx / k) * e
-    const y = o.y + (g / k) * t + ((vy - g / k) / k) * e
-    pts.push(`${x.toFixed(1)},${y.toFixed(1)}`)
-    if (y > vh + 40) break
-  }
-  return pts.join(' ')
-}
+const toPoints = (p: PreviewPath) => p.points.map((q) => `${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(' ')
 
 type DragKind = { kind: 'move' } | { kind: 'tip' } | { kind: 'spread'; side: 1 | -1 }
 
 function Stage({ name, entry, autoFire }: { name: string; entry: RegistryEntry; autoFire: boolean }) {
-  const { cfg, update } = useEditable(name, entry)
+  const { cfg, code, override, update } = useEditable(name, entry)
   const box = useAnchorBox(entry)
   const current = useSelection()
   const drag = useRef<(DragKind & { i: number }) | null>(null)
@@ -365,8 +366,9 @@ function Stage({ name, entry, autoFire }: { name: string; entry: RegistryEntry; 
   }
 
   const handlers = { onPointerMove: move, onPointerUp: up, onPointerCancel: up }
-  const vhPx = window.innerHeight
-  const minSpeed = 1 - cfg.powerVariance
+  const merged = mergeConfig(code, override)
+  const minPower = 1 - cfg.powerVariance
+  const powers = minPower < 0.98 ? [1, minPower] : [1]
 
   return (
     <svg className="rcc-svg">
@@ -397,43 +399,35 @@ function Stage({ name, entry, autoFire }: { name: string; entry: RegistryEntry; 
             ? `M ${o.x - L} ${o.y} a ${L} ${L} 0 1 0 ${2 * L} 0 a ${L} ${L} 0 1 0 ${-2 * L} 0`
             : `M ${o.x} ${o.y} L ${p1.x} ${p1.y} A ${L} ${L} 0 ${c.spread > 180 ? 1 : 0} 1 ${p2.x} ${p2.y} Z`
         const active = i === current
-        const g = cfg.gravity * vhPx
-        const speed = c.power * vhPx
+        // Same simulation as the real thing, minus randomness and air currents.
+        const paths = active ? engine().preview(merged, c, o, powers) : []
+        const edges = active
+          ? [a1, a2].flatMap((a) => engine().preview({ ...merged, shapes: cfg.shapes.slice(0, 1) }, { ...c, angle: a }, o, [1]))
+          : []
         return (
           <g key={i} opacity={active ? 1 : 0.55}>
-            {active && (
-              <>
-                <polyline
-                  points={trajectory(o, c.angle, speed, g, cfg.drag, vhPx)}
-                  fill="none"
-                  stroke="rgba(255,212,59,0.9)"
-                  strokeWidth={1.5}
-                  strokeDasharray="2 5"
-                  strokeLinecap="round"
-                />
-                {minSpeed < 0.98 && (
-                  <polyline
-                    points={trajectory(o, c.angle, speed * minSpeed, g, cfg.drag, vhPx)}
-                    fill="none"
-                    stroke="rgba(255,212,59,0.45)"
-                    strokeWidth={1.5}
-                    strokeDasharray="2 5"
-                    strokeLinecap="round"
-                  />
-                )}
-                {[a1, a2].map((a, j) => (
-                  <polyline
-                    key={j}
-                    points={trajectory(o, a, speed, g, cfg.drag, vhPx)}
-                    fill="none"
-                    stroke="rgba(255,255,255,0.35)"
-                    strokeWidth={1}
-                    strokeDasharray="1 6"
-                    strokeLinecap="round"
-                  />
-                ))}
-              </>
-            )}
+            {paths.map((p, j) => (
+              <polyline
+                key={j}
+                points={toPoints(p)}
+                fill="none"
+                stroke={p.kind === 'feather' ? `rgba(196,181,253,${p.power === 1 ? 0.95 : 0.5})` : `rgba(255,212,59,${p.power === 1 ? 0.9 : 0.45})`}
+                strokeWidth={1.5}
+                strokeDasharray="2 5"
+                strokeLinecap="round"
+              />
+            ))}
+            {edges.map((p, j) => (
+              <polyline
+                key={`e${j}`}
+                points={toPoints(p)}
+                fill="none"
+                stroke="rgba(255,255,255,0.35)"
+                strokeWidth={1}
+                strokeDasharray="1 6"
+                strokeLinecap="round"
+              />
+            ))}
             <path d={wedge} fill="rgba(255,212,59,0.14)" stroke="rgba(255,212,59,0.6)" strokeWidth={1} />
             <line x1={o.x} y1={o.y} x2={tip.x} y2={tip.y} stroke="var(--rcc-handle)" strokeWidth={2} />
             {/* spread knobs */}
@@ -511,6 +505,7 @@ function NumberInput({ value, step, onChange, onCommit }: { value: number; step:
 
 function Field(props: {
   label: string
+  title?: string
   value: number
   min: number
   max: number
@@ -519,9 +514,9 @@ function Field(props: {
   onChange: (v: number) => void
   onCommit: () => void
 }) {
-  const { label, value, min, max, step, changed, onChange, onCommit } = props
+  const { label, title, value, min, max, step, changed, onChange, onCommit } = props
   return (
-    <label className={`rcc-field${changed ? ' rcc-changed' : ''}`} title={changed ? 'Changed from the value in code' : undefined}>
+    <label className={`rcc-field${changed ? ' rcc-changed' : ''}`} title={[title, changed && 'Changed from the value in code'].filter(Boolean).join(' · ') || undefined}>
       <span>{label}</span>
       <input
         type="range"
@@ -601,6 +596,8 @@ function EntryControls({
   setAutoFire: (v: boolean) => void
 }) {
   const { code, base, cfg, override, update } = useEditable(name, entry)
+  const hasFeather = cfg.shapes.some((s) => s.motion === 'feather')
+  const hasTumble = cfg.shapes.some((s) => s.motion !== 'feather')
   const selected = useSelection()
   const i = clamp(selected, 0, Math.max(0, cfg.cannons.length - 1))
   const cannon = cfg.cannons[i] as Cannon | undefined
@@ -714,10 +711,33 @@ function EntryControls({
 
       <div className="rcc-section">
         <span className="rcc-label">Physics</span>
-        {NUM_FIELDS.slice(3).map((f) => (
-          <Field key={f.key} label={f.label} min={f.min} max={f.max} step={f.step} value={cfg[f.key]} changed={cfg[f.key] !== base[f.key]} onChange={(v) => update({ [f.key]: v })} onCommit={commit} />
-        ))}
+        {NUM_FIELDS.slice(3)
+          .filter((f) => hasTumble || !TUMBLE_ONLY.has(f.key))
+          .map((f) => (
+            <Field key={f.key} label={f.label} min={f.min} max={f.max} step={f.step} value={cfg[f.key]} changed={cfg[f.key] !== base[f.key]} onChange={(v) => update({ [f.key]: v })} onCommit={commit} />
+          ))}
       </div>
+
+      {hasFeather && (
+        <div className="rcc-section">
+          <span className="rcc-label">Feather</span>
+          {FEATHER_FIELDS.map((f) => (
+            <Field
+              key={f.key}
+              label={f.label}
+              title={f.hint}
+              min={f.min}
+              max={f.max}
+              step={f.step}
+              value={cfg.feather[f.key]}
+              changed={cfg.feather[f.key] !== base.feather[f.key]}
+              onChange={(v) => update({ feather: { ...cfg.feather, [f.key]: v } })}
+              onCommit={commit}
+            />
+          ))}
+          <span className="rcc-note">Purple dotted line = a typical feather's path (no air currents).</span>
+        </div>
+      )}
 
       <div className="rcc-section">
         <div className="rcc-row">

@@ -9,11 +9,30 @@ export type Paint = string | { gradient: string[]; angle?: number }
 export type ColorSpec = Paint | Paint[]
 
 /**
- * How a piece moves once it has slowed down.
- * - `tumble`: spins and flips like paper confetti
- * - `glide`: settles into a side-to-side rocking fall, like a feather or leaf
+ * How a piece moves.
+ * - `tumble`: spins and flips like paper confetti (cheap)
+ * - `feather`: 3D rigid body with plate aerodynamics: launches quill first,
+ *   then glides, rocks and spirals down like a real feather
  */
-export type Motion = 'tumble' | 'glide'
+export type Motion = 'tumble' | 'feather'
+
+/** Physics for `motion: 'feather'` pieces. */
+export interface FeatherConfig {
+  /** Fall speed when lying flat to the air, viewport-heights/s. Default 0.12. */
+  fall?: number
+  /** How much easier air slips along the feather than through it. Higher = longer glides. Default 4. */
+  glide?: number
+  /** Share of the weight in the quill, 0–1. Higher = falls quill first, lower = flutters. Default 0.15. */
+  quill?: number
+  /** Scales how lopsided the vane is (makes it roll and spiral). 0 = symmetric. Default 1. */
+  spiral?: number
+  /** How hard a pitching feather swoops (rotational lift). Default 1. */
+  swing?: number
+  /** Random air movement, viewport-heights/s. Default 0.04. */
+  air?: number
+  /** How long the cannon's air blast carries feathers, seconds. Default 0.2. */
+  jet?: number
+}
 
 export interface Cannon {
   /** 0–1 across the anchor box (the viewport unless an anchor element is given). */
@@ -55,6 +74,8 @@ export interface ConfettiConfig {
   lifetime?: number
   /** Seconds before firing. */
   delay?: number
+  /** Physics for `motion: 'feather'` shapes. */
+  feather?: FeatherConfig
   /**
    * What to do when the user prefers reduced motion.
    * - `reduce` (default): a quarter of the pieces, no stream
@@ -64,7 +85,7 @@ export interface ConfettiConfig {
   reducedMotion?: 'reduce' | 'skip' | 'ignore'
 }
 
-export type ResolvedConfig = Required<ConfettiConfig>
+export type ResolvedConfig = Required<Omit<ConfettiConfig, 'feather'>> & { feather: Required<FeatherConfig> }
 
 /** Something cannons can be positioned relative to. */
 export type Anchor = Element | null | undefined | (() => Element | DOMRect | null | undefined)
@@ -82,6 +103,11 @@ export interface ShapeOptions {
   scale?: number
   /** Default `tumble`. */
   motion?: Motion
+  /**
+   * Feathers only: where the quill end is, as [x, y] in 0–1 of the shape's box.
+   * Default: found automatically as the lowest point of the drawn shape.
+   */
+  base?: [number, number]
 }
 
 /** Fill style passed to a shape's draw function, one per layer. */
@@ -100,6 +126,7 @@ export interface Shape {
   readonly scale: number
   readonly motion: Motion
   readonly colors?: ColorSpec[]
+  readonly base?: [number, number]
   /** Called once before the first draw (image decoding etc). */
   load?(): Promise<void>
   /** Draw the piece into the box [0, w] × [0, h]. */

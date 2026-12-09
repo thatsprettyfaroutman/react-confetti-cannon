@@ -65,7 +65,11 @@ export const mergeConfig = (...layers: (ConfettiConfig | undefined)[]): Confetti
   const out: Record<string, unknown> = {}
   for (const layer of layers) {
     if (!layer) continue
-    for (const [k, v] of Object.entries(layer)) if (v !== undefined) out[k] = v
+    for (const [k, v] of Object.entries(layer)) {
+      if (v === undefined) continue
+      // `feather` is the one nested object; merge it so partial overrides keep the rest.
+      out[k] = k === 'feather' && out.feather ? { ...(out.feather as object), ...v } : v
+    }
   }
   return out as ConfettiConfig
 }

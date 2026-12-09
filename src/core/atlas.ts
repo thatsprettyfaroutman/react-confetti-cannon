@@ -1,26 +1,28 @@
+import { SHADE_LEVELS, shadeFactor, type FeatherMeta } from './feather'
 import type { ColorSpec, LayerFill, Paint, Shape } from './types'
 
 /**
- * Every shape × colour variant is drawn once into a shared atlas canvas (front
- * face + a darker back face). Particles are then a single `drawImage` each,
- * and every draw samples the same source image, which keeps the GPU path hot.
+ * Every shape × colour variant is drawn once into a shared atlas canvas, in a
+ * few pre-shaded versions:
+ * - tumble pieces: front face + a darker back face
+ * - feathers: SHADE_LEVELS brightness steps, picked per frame from the 3D lighting
+ * Each particle is then a single `drawImage`, and every draw samples the same
+ * source image, which keeps the GPU path hot.
  */
 export interface Sprite {
-  /** Front face source rect (device px in the atlas). */
-  fx: number
-  fy: number
-  /** Back face source rect. */
-  bx: number
-  by: number
+  /** Source rect positions of each shade cell, [x0, y0, x1, y1, …] (device px). */
+  cells: number[]
   sw: number
   sh: number
   /** Drawn size relative to the particle's size (longest side → 1, plus padding). */
   uw: number
   uh: number
+  /** Feathers: shape measurements for the physics (quad coords). */
+  meta?: FeatherMeta
 }
 
 const PAD = 2 // transparent border so bilinear sampling never bleeds between sprites
-const BACK_SHADE = 'rgba(0,0,0,0.3)'
+const TUMBLE_SHADES = [1, 0.7] // front, back
 
 export class Atlas {
   canvas: HTMLCanvasElement
@@ -29,6 +31,7 @@ export class Atlas {
   private sctx: CanvasRenderingContext2D
   readonly sprites: Sprite[] = []
   private keys = new Map<string, number>()
+  private metas = new Map<string, FeatherMeta>()
   private shelfX = 0
   private shelfY = 0
   private shelfH = 0
@@ -39,13 +42,13 @@ export class Atlas {
     this.canvas.height = 256
     this.ctx = this.canvas.getContext('2d')!
     this.scratch = document.createElement('canvas')
-    this.sctx = this.scratch.getContext('2d', { willReadFrequently: false })!
+    this.sctx = this.scratch.getContext('2d', { willReadFrequently: true })!
   }
 
   /** Sprite index for this shape/colour at roughly `px` device pixels (longest side). */
   get(shape: Shape, color: ColorSpec | null, px: number): number {
     px = Math.min(256, Math.max(16, Math.ceil(px / 8) * 8))
-    const key = `${shape.id}|${px}|${color == null ? '' : typeof color === 'string' ? color : JSON.stringify(color)}`
+    const key = `${shape.id}|${shape.motion}|${px}|${color == null ? '' : typeof color === 'string' ? color : JSON.stringify(color)}`
     const hit = this.keys.get(key)
     if (hit !== undefined) return hit
     const index = this.bake(shape, color, px)
@@ -57,12 +60,19 @@ export class Atlas {
     return this.sprites.length
   }
 
+  /** Measured feather shape, if this shape has been baked. */
+  metaFor(shapeId: string): FeatherMeta | undefined {
+    return this.metas.get(shapeId)
+  }
+
   private bake(shape: Shape, color: ColorSpec | null, px: number): number {
     const a = shape.aspect
     const bw = Math.max(1, Math.round(a >= 1 ? px : px * a))
     const bh = Math.max(1, Math.round(a >= 1 ? px / a : px))
     const sw = bw + PAD * 2
     const sh = bh + PAD * 2
+    const feather = shape.motion === 'feather'
+    const shades = feather ? Array.from({ length: SHADE_LEVELS }, (_, k) => shadeFactor(k)) : TUMBLE_SHADES
 
     // Draw on a scratch canvas so shapes can use unbounded composite ops freely.
     const s = this.scratch
@@ -71,28 +81,109 @@ export class Atlas {
       s.height = Math.max(s.height, sh)
     }
     const c = this.sctx
-    c.setTransform(1, 0, 0, 1, 0, 0)
-    c.globalCompositeOperation = 'source-over'
-    c.globalAlpha = 1
-    c.clearRect(0, 0, s.width, s.height)
-    c.translate(PAD, PAD)
-    shape.draw(c, bw, bh, this.fills(c, shape, color, bw, bh))
-    c.setTransform(1, 0, 0, 1, 0, 0)
+    const draw = () => {
+      c.setTransform(1, 0, 0, 1, 0, 0)
+      c.globalCompositeOperation = 'source-over'
+      c.globalAlpha = 1
+      c.clearRect(0, 0, s.width, s.height)
+      c.translate(PAD, PAD)
+      shape.draw(c, bw, bh, this.fills(c, shape, color, bw, bh))
+      c.setTransform(1, 0, 0, 1, 0, 0)
+    }
 
-    const [fx, fy] = this.alloc(sw * 2, sh)
-    const bx = fx + sw
-    const by = fy
-    this.ctx.drawImage(s, 0, 0, sw, sh, fx, fy, sw, sh)
+    let meta: FeatherMeta | undefined
+    const cells: number[] = []
+    const [x0, y0] = this.alloc(sw * shades.length, sh)
+    shades.forEach((f, k) => {
+      draw()
+      if (feather && k === 0) meta = this.measure(shape, sw, sh, bw, bh)
+      if (f !== 1) {
+        c.globalCompositeOperation = 'source-atop'
+        c.fillStyle = f < 1 ? `rgba(0,0,0,${1 - f})` : `rgba(255,255,255,${Math.min(1, f - 1)})`
+        c.fillRect(0, 0, sw, sh)
+        c.globalCompositeOperation = 'source-over'
+      }
+      const x = x0 + k * sw
+      this.ctx.drawImage(s, 0, 0, sw, sh, x, y0, sw, sh)
+      cells.push(x, y0)
+    })
 
-    // Back face: same piece, shaded.
-    c.globalCompositeOperation = 'source-atop'
-    c.fillStyle = BACK_SHADE
-    c.fillRect(0, 0, sw, sh)
-    c.globalCompositeOperation = 'source-over'
-    this.ctx.drawImage(s, 0, 0, sw, sh, bx, by, sw, sh)
-
-    this.sprites.push({ fx, fy, bx, by, sw, sh, uw: sw / px, uh: sh / px })
+    this.sprites.push({ cells, sw, sh, uw: sw / px, uh: sh / px, meta })
     return this.sprites.length - 1
+  }
+
+  /**
+   * Measure the drawn feather from its pixels: vane centroid (= centre of
+   * pressure), spread, quill end and tip. Same for every colour, so cached.
+   */
+  private measure(shape: Shape, sw: number, sh: number, bw: number, bh: number): FeatherMeta {
+    const cached = this.metas.get(shape.id)
+    if (cached) return cached
+    const toQuad = (x: number, y: number): [number, number] => [x / sw - 0.5, y / sh - 0.5]
+    const fallback: FeatherMeta = { cx: 0, cy: 0, suu: 1 / 12, svv: 1 / 12, bx: 0, by: 0.5, tx: 0, ty: -0.5 }
+    let px: Uint8ClampedArray
+    try {
+      px = this.sctx.getImageData(0, 0, sw, sh).data
+    } catch {
+      // Cross-origin image: can't read pixels, assume a symmetric feather.
+      return fallback
+    }
+    let A = 0
+    let sx = 0
+    let sy = 0
+    for (let y = 0; y < sh; y++) {
+      for (let x = 0; x < sw; x++) {
+        const a = px[(y * sw + x) * 4 + 3]
+        if (!a) continue
+        A += a
+        sx += a * (x + 0.5)
+        sy += a * (y + 0.5)
+      }
+    }
+    if (!A) return fallback
+    const cx = sx / A
+    const cy = sy / A
+    let suu = 0
+    let svv = 0
+    // Quill end: given, or the lowest opaque row (centre of its pixels).
+    let base: [number, number] | undefined = shape.base ? [PAD + shape.base[0] * bw, PAD + shape.base[1] * bh] : undefined
+    for (let y = sh - 1; y >= 0 && !base; y--) {
+      let n = 0
+      let xs = 0
+      for (let x = 0; x < sw; x++) {
+        if (px[(y * sw + x) * 4 + 3] > 96) {
+          n++
+          xs += x + 0.5
+        }
+      }
+      if (n) base = [xs / n, y + 0.5]
+    }
+    // Tip: the opaque pixel farthest from the quill end.
+    let tip: [number, number] = [cx, cy]
+    let far = -1
+    for (let y = 0; y < sh; y++) {
+      for (let x = 0; x < sw; x++) {
+        const a = px[(y * sw + x) * 4 + 3]
+        if (!a) continue
+        const du = (x + 0.5 - cx) / sw
+        const dv = (y + 0.5 - cy) / sh
+        suu += a * du * du
+        svv += a * dv * dv
+        if (a > 96) {
+          const d = (x + 0.5 - base![0]) ** 2 + (y + 0.5 - base![1]) ** 2
+          if (d > far) {
+            far = d
+            tip = [x + 0.5, y + 0.5]
+          }
+        }
+      }
+    }
+    const [qcx, qcy] = toQuad(cx, cy)
+    const [bx, by] = toQuad(base![0], base![1])
+    const [tx, ty] = toQuad(tip[0], tip[1])
+    const meta = { cx: qcx, cy: qcy, suu: suu / A, svv: svv / A, bx, by, tx, ty }
+    this.metas.set(shape.id, meta)
+    return meta
   }
 
   private fills(c: CanvasRenderingContext2D, shape: Shape, color: ColorSpec | null, w: number, h: number): LayerFill[] {

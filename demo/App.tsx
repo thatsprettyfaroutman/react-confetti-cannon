@@ -18,16 +18,15 @@ const classic = defineConfetti({
 
 const feathers = defineConfetti({
   cannons: [
-    { x: 0.1, y: 1, angle: 20, spread: 30, power: 4.2 },
-    { x: 0.9, y: 1, angle: -20, spread: 30, power: 4.2 },
+    { x: 0.1, y: 1, angle: 18, spread: 30, power: 3.6 },
+    { x: 0.9, y: 1, angle: -18, spread: 30, power: 3.6 },
   ],
   burst: 45,
   stream: 40,
   streamDuration: 1.5,
   size: [18, 30],
-  drag: 5,
   gravity: 0.8,
-  flutter: 1.4,
+  lifetime: 16,
   shapes: [
     feather({
       colors: [
@@ -53,7 +52,7 @@ const emojis = defineConfetti({
   burst: 50,
   size: [22, 36],
   spin: 0.4,
-  shapes: [emoji('🎉'), emoji('✨', { weight: 0.6 }), emoji('🪶', { motion: 'glide' })],
+  shapes: [emoji('🎉'), emoji('✨', { weight: 0.6 }), emoji('🪶', { motion: 'feather' })],
 })
 
 const stress = defineConfetti({
@@ -71,7 +70,7 @@ export function App() {
     { title: 'Classic', note: 'Two corner cannons, burst + stream', ...useConfetti(classic, { name: 'classic' }) },
     {
       title: 'Feathers',
-      note: hasBrandFeather ? 'Brand feather, glide motion, gradients' : 'Generic feather (add demo/private/*feather*.svg)',
+      note: hasBrandFeather ? 'Brand feather, 3D feather physics' : 'Generic feather (add demo/private/*feather*.svg)',
       ...useConfetti(feathers, { name: 'feathers' }),
     },
     { title: 'Emoji', note: '🎉 ✨ 🪶 as pieces', ...useConfetti(emojis, { name: 'emoji' }) },

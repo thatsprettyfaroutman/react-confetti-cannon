@@ -1,5 +1,7 @@
 import { Atlas } from './atlas'
 import { resolveConfig } from './defaults'
+import { featherTransform, initFeather, stepFeather, type FeatherMeta } from './feather'
+import * as P from './pool'
 import type { Anchor, Cannon, ConfettiConfig, FireOptions, ResolvedConfig } from './types'
 
 export interface EngineOptions {
@@ -21,16 +23,32 @@ export interface ConfettiStats {
   fps: number
 }
 
+export interface PreviewPath {
+  kind: 'tumble' | 'feather'
+  /** Fraction of full power this path was launched with. */
+  power: number
+  points: { x: number; y: number }[]
+}
+
 const FADE = 0.6 // seconds of fade-out at the end of a piece's lifetime
 const TAU = Math.PI * 2
 const DEG = Math.PI / 180
+const S = P.STRIDE
 const rand = (a: number, b: number) => a + Math.random() * (b - a)
 const sign = () => (Math.random() < 0.5 ? -1 : 1)
+const SYMMETRIC: FeatherMeta = { cx: 0, cy: -0.05, suu: 0.03, svv: 0.05, bx: 0, by: 0.45, tx: 0, ty: -0.45 }
 
 interface Group {
   alive: number
   emitting: number
   resolve: () => void
+}
+
+interface PoolShape {
+  weight: number
+  sprites: number[]
+  feather: boolean
+  scale: number
 }
 
 /** Everything a fire needs to spawn pieces, resolved once up front. */
@@ -40,8 +58,7 @@ interface Job {
   anchor: Anchor
   /** Viewport height at fire time; power/gravity are relative to it. */
   vh: number
-  /** Per shape: weight and its sprite indices (one per colour). */
-  pool: { weight: number; sprites: number[]; glide: boolean; scale: number }[]
+  pool: PoolShape[]
   totalWeight: number
 }
 
@@ -53,51 +70,13 @@ interface Stream {
   carry: number
 }
 
-class Particles {
-  cap = 0
-  n = 0
-  x = new Float32Array(0)
-  y = new Float32Array(0)
-  vx = new Float32Array(0)
-  vy = new Float32Array(0)
-  rot = new Float32Array(0)
-  vrot = new Float32Array(0)
-  flip = new Float32Array(0)
-  vflip = new Float32Array(0)
-  size = new Float32Array(0)
-  drag = new Float32Array(0)
-  grav = new Float32Array(0)
-  phase = new Float32Array(0)
-  freq = new Float32Array(0)
-  sway = new Float32Array(0)
-  rock = new Float32Array(0)
-  age = new Float32Array(0)
-  life = new Float32Array(0)
-  sprite = new Uint16Array(0)
-  group = new Uint32Array(0)
-
-  ensure(min: number) {
-    if (min <= this.cap) return
-    const cap = Math.max(256, this.cap * 2, min)
-    for (const k of Object.keys(this) as (keyof Particles)[]) {
-      const a = this[k]
-      if (ArrayBuffer.isView(a)) {
-        const next = new (a.constructor as Float32ArrayConstructor)(cap)
-        next.set(a as Float32Array)
-        ;(this as Record<string, unknown>)[k] = next
-      }
-    }
-    this.cap = cap
-  }
-}
-
 export class Engine {
   options: EngineOptions = { zIndex: 2147483000, maxParticles: 5000, maxDpr: 2 }
 
   private canvas?: HTMLCanvasElement
   private ctx?: CanvasRenderingContext2D
   private atlas?: Atlas
-  private p = new Particles()
+  private pool = new P.Pool()
   private streams: Stream[] = []
   private groups = new Map<number, Group>()
   private nextGroup = 1
@@ -110,6 +89,7 @@ export class Engine {
   private frameMs = 0
   private fps = 0
   private reducedMotion?: MediaQueryList
+  private m = new Float32Array(7)
 
   /** Fire confetti. Resolves when the last piece of this fire is gone. */
   async fire(config?: ConfettiConfig, opts: FireOptions = {}): Promise<void> {
@@ -155,7 +135,7 @@ export class Engine {
 
   /** Remove every piece immediately. Pending fire() promises resolve. */
   clear() {
-    this.p.n = 0
+    this.pool.n = 0
     this.streams.length = 0
     for (const g of this.groups.values()) g.resolve()
     this.groups.clear()
@@ -164,12 +144,57 @@ export class Engine {
 
   stats(): ConfettiStats {
     return {
-      particles: this.p.n,
+      particles: this.pool.n,
       running: this.raf !== 0,
       sprites: this.atlas?.size ?? 0,
       frameMs: this.frameMs,
       fps: this.raf ? this.fps : 0,
     }
+  }
+
+  /**
+   * Where a typical piece from this cannon flies (no randomness, no air
+   * currents), for the editor. One path per motion type and power fraction.
+   */
+  preview(config: ConfettiConfig, cannon: Cannon, origin: { x: number; y: number }, powers: number[]): PreviewPath[] {
+    const cfg = resolveConfig(config)
+    const vh = window.innerHeight
+    const out: PreviewPath[] = []
+    const size = (cfg.size[0] + cfg.size[1]) / 2
+    const kinds = new Set(cfg.shapes.map((s) => s.motion))
+    for (const kind of kinds) {
+      const shape = cfg.shapes.find((s) => s.motion === kind)!
+      for (const power of powers) {
+        const d = new Float32Array(S)
+        const a = cannon.angle * DEG
+        const speed = cannon.power * vh * power
+        d[P.X] = origin.x
+        d[P.Y] = origin.y
+        d[P.VX] = Math.sin(a) * speed
+        d[P.VY] = -Math.cos(a) * speed
+        d[P.SIZE] = size * shape.scale
+        d[P.GRAV] = cfg.gravity * vh
+        d[P.DRAG] = cfg.drag
+        const feather = kind === 'feather'
+        if (feather) {
+          const meta = this.atlas?.metaFor(shape.id) ?? SYMMETRIC
+          const s = d[P.SIZE]
+          const qw = shape.aspect >= 1 ? s : s * shape.aspect
+          const qh = shape.aspect >= 1 ? s / shape.aspect : s
+          initFeather(d, 0, meta, cfg.feather, vh, qw, qh, false)
+        }
+        const points: { x: number; y: number }[] = [{ x: d[P.X], y: d[P.Y] }]
+        const dt = 1 / 60
+        for (let t = 0; t < 8; t += dt) {
+          if (feather) stepFeather(d, 0, dt, t)
+          else stepTumble(d, 0, dt)
+          points.push({ x: d[P.X], y: d[P.Y] })
+          if (d[P.Y] > vh + 40 && d[P.VY] > 0) break
+        }
+        out.push({ kind, power, points })
+      }
+    }
+    return out
   }
 
   // ---------------------------------------------------------------------------
@@ -242,16 +267,9 @@ export class Engine {
       const colors = shape.tintable ? (shape.colors ?? cfg.colors) : [null]
       const sprites = colors.map((color) => atlas.get(shape, color, px * shape.scale))
       totalWeight += shape.weight
-      return { weight: shape.weight, sprites, glide: shape.motion === 'glide', scale: shape.scale }
+      return { weight: shape.weight, sprites, feather: shape.motion === 'feather', scale: shape.scale }
     })
-    return {
-      group: this.nextGroup++,
-      cfg,
-      anchor,
-      vh: window.innerHeight,
-      pool,
-      totalWeight,
-    }
+    return { group: this.nextGroup++, cfg, anchor, vh: window.innerHeight, pool, totalWeight }
   }
 
   /** Viewport position of each cannon right now (anchors can move/scroll). */
@@ -261,9 +279,10 @@ export class Engine {
   }
 
   private spawn(job: Job, cannon: Cannon, o: { x: number; y: number }, preRoll: number) {
-    const p = this.p
-    if (p.n >= this.options.maxParticles) return
-    p.ensure(p.n + 1)
+    const pool = this.pool
+    if (pool.n >= this.options.maxParticles) return
+    pool.ensure(pool.n + 1)
+    const d = pool.d
     const { cfg, vh } = job
 
     // Pick a shape by weight, then a random colour of it.
@@ -275,32 +294,40 @@ export class Engine {
         break
       }
     }
-    const i = p.n++
+    const b = pool.n++ * S
     const a = (cannon.angle + rand(-0.5, 0.5) * cannon.spread) * DEG
     const speed = cannon.power * vh * (1 - Math.random() * cfg.powerVariance)
     const vx = Math.sin(a) * speed
     const vy = -Math.cos(a) * speed
-    const glide = shape.glide
+    const size = rand(cfg.size[0], cfg.size[1]) * shape.scale
+    const sprite = shape.sprites[(Math.random() * shape.sprites.length) | 0]
 
-    p.x[i] = o.x + vx * preRoll
-    p.y[i] = o.y + vy * preRoll
-    p.vx[i] = vx
-    p.vy[i] = vy
-    p.rot[i] = Math.random() * TAU
-    p.vrot[i] = sign() * rand(1, 5) * cfg.spin * (glide ? 1.5 : 1)
-    p.flip[i] = Math.random() * TAU
-    p.vflip[i] = sign() * (glide ? rand(0.3, 1.2) : rand(3, 10)) * cfg.spin
-    p.size[i] = rand(cfg.size[0], cfg.size[1]) * shape.scale
-    p.drag[i] = cfg.drag * rand(0.8, 1.25)
-    p.grav[i] = cfg.gravity * vh
-    p.phase[i] = Math.random() * TAU
-    p.freq[i] = glide ? rand(1.5, 3) : rand(2, 5)
-    p.sway[i] = cfg.flutter * vh * (glide ? 0.6 : 0.35) * rand(0.5, 1)
-    p.rock[i] = glide ? cfg.flutter * rand(0.3, 0.6) : 0
-    p.age[i] = 0
-    p.life[i] = cfg.lifetime * rand(0.85, 1)
-    p.sprite[i] = shape.sprites[(Math.random() * shape.sprites.length) | 0]
-    p.group[i] = job.group
+    d[b + P.X] = o.x + vx * preRoll
+    d[b + P.Y] = o.y + vy * preRoll
+    d[b + P.VX] = vx
+    d[b + P.VY] = vy
+    d[b + P.SIZE] = size
+    d[b + P.AGE] = 0
+    d[b + P.LIFE] = cfg.lifetime * rand(0.85, 1)
+    d[b + P.SPRITE] = sprite
+    d[b + P.GROUP] = job.group
+    d[b + P.GRAV] = cfg.gravity * vh
+
+    if (shape.feather) {
+      d[b + P.MODE] = 1
+      const sp = this.atlas!.sprites[sprite]
+      initFeather(d, b, sp.meta ?? SYMMETRIC, cfg.feather, vh, sp.uw * size, sp.uh * size)
+    } else {
+      d[b + P.MODE] = 0
+      d[b + P.ROT] = Math.random() * TAU
+      d[b + P.VROT] = sign() * rand(1, 5) * cfg.spin
+      d[b + P.FLIP] = Math.random() * TAU
+      d[b + P.VFLIP] = sign() * rand(3, 10) * cfg.spin
+      d[b + P.DRAG] = cfg.drag * rand(0.8, 1.25)
+      d[b + P.PHASE] = Math.random() * TAU
+      d[b + P.FREQ] = rand(2, 5)
+      d[b + P.SWAY] = cfg.flutter * vh * 0.35 * rand(0.5, 1)
+    }
     this.groups.get(job.group)!.alive++
   }
 
@@ -326,7 +353,7 @@ export class Engine {
     this.stepAndDraw(dt)
 
     this.frameMs = performance.now() - t0
-    if (this.p.n === 0 && this.streams.length === 0) this.stop()
+    if (this.pool.n === 0 && this.streams.length === 0) this.stop()
     else this.raf = requestAnimationFrame(this.tick)
   }
 
@@ -354,14 +381,15 @@ export class Engine {
   }
 
   private stepAndDraw(dt: number) {
-    const p = this.p
+    const pool = this.pool
+    const d = pool.d
     const ctx = this.ctx!
     const atlas = this.atlas!.canvas
     const sprites = this.atlas!.sprites
     const dpr = this.dpr
     const w = this.w
     const h = this.h
-    const glideDamp = Math.exp(-2.5 * dt)
+    const m = this.m
 
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.globalAlpha = 1
@@ -371,32 +399,21 @@ export class Engine {
     // Update and compact in one pass. Compacting (instead of swap-remove)
     // keeps draw order stable, so pieces never pop in front of each other.
     let out = 0
-    const n = p.n
+    const n = pool.n
     for (let i = 0; i < n; i++) {
-      const age = p.age[i] + dt
-      const size = p.size[i]
-      let x = p.x[i]
-      let y = p.y[i]
-      let vx = p.vx[i]
-      let vy = p.vy[i]
-      let phase = p.phase[i]
-      let vrot = p.vrot[i]
+      const b = i * S
+      const age = d[b + P.AGE]
+      const feather = d[b + P.MODE] === 1
+      if (feather) stepFeather(d, b, dt, age)
+      else stepTumble(d, b, dt)
+      d[b + P.AGE] = age + dt
 
-      const damp = Math.exp(-p.drag[i] * dt)
-      vx = vx * damp + p.sway[i] * Math.sin(phase) * dt
-      vy = vy * damp + p.grav[i] * dt
-      x += vx * dt
-      y += vy * dt
-      phase += p.freq[i] * dt
-      const rock = p.rock[i]
-      if (rock !== 0) vrot *= glideDamp
-      const rot = p.rot[i] + vrot * dt
-      const flip = p.flip[i] + p.vflip[i] * dt
-
-      const life = p.life[i]
-      const dead = age >= life || (y > h + size * 2 && vy > 0) || x < -w * 0.5 || x > w * 1.5
-      if (dead) {
-        const gid = p.group[i]
+      const x = d[b + P.X]
+      const y = d[b + P.Y]
+      const size = d[b + P.SIZE]
+      const life = d[b + P.LIFE]
+      if (age + dt >= life || (y > h + size * 2 && d[b + P.VY] > 0) || x < -w * 0.5 || x > w * 1.5) {
+        const gid = d[b + P.GROUP]
         const g = this.groups.get(gid)
         if (g) {
           g.alive--
@@ -404,28 +421,8 @@ export class Engine {
         }
         continue
       }
-
-      if (out !== i) {
-        p.size[out] = size
-        p.drag[out] = p.drag[i]
-        p.grav[out] = p.grav[i]
-        p.vflip[out] = p.vflip[i]
-        p.freq[out] = p.freq[i]
-        p.sway[out] = p.sway[i]
-        p.rock[out] = rock
-        p.life[out] = life
-        p.sprite[out] = p.sprite[i]
-        p.group[out] = p.group[i]
-      }
-      p.x[out] = x
-      p.y[out] = y
-      p.vx[out] = vx
-      p.vy[out] = vy
-      p.phase[out] = phase
-      p.vrot[out] = vrot
-      p.rot[out] = rot
-      p.flip[out] = flip
-      p.age[out] = age
+      const o = out * S
+      if (out !== i) d.copyWithin(o, b, b + S)
       out++
 
       // Off-screen (e.g. still rising above the top): simulate, don't draw.
@@ -434,19 +431,42 @@ export class Engine {
       const a = age > life - FADE ? Math.max(0, (life - age) / FADE) : 1
       if (a !== alpha) ctx.globalAlpha = alpha = a
 
-      const sp = sprites[p.sprite[out - 1]]
-      const fs = Math.cos(flip)
-      const r = rock !== 0 ? rot - rock * Math.cos(phase) : rot
-      const c = Math.cos(r)
-      const s = Math.sin(r)
-      const sx = fs * sp.uw * size * dpr
-      const sy = sp.uh * size * dpr
-      ctx.setTransform(c * sx, s * sx, -s * sy, c * sy, x * dpr, y * dpr)
-      if (fs >= 0) ctx.drawImage(atlas, sp.fx, sp.fy, sp.sw, sp.sh, -0.5, -0.5, 1, 1)
-      else ctx.drawImage(atlas, sp.bx, sp.by, sp.sw, sp.sh, -0.5, -0.5, 1, 1)
+      const sp = sprites[d[o + P.SPRITE]]
+      const cells = sp.cells
+      let k: number
+      if (feather) {
+        featherTransform(d, o, sp.uw * size, sp.uh * size, dpr, m)
+        ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5])
+        k = m[6] * 2
+      } else {
+        const fs = Math.cos(d[o + P.FLIP])
+        const r = d[o + P.ROT]
+        const c = Math.cos(r)
+        const s = Math.sin(r)
+        const sx = fs * sp.uw * size * dpr
+        const sy = sp.uh * size * dpr
+        ctx.setTransform(c * sx, s * sx, -s * sy, c * sy, x * dpr, y * dpr)
+        k = fs >= 0 ? 0 : 2
+      }
+      ctx.drawImage(atlas, cells[k], cells[k + 1], sp.sw, sp.sh, -0.5, -0.5, 1, 1)
     }
-    p.n = out
+    pool.n = out
   }
+}
+
+/** Paper confetti: linear drag, sideways sway, spin and a fake flip. */
+function stepTumble(d: Float32Array, b: number, dt: number) {
+  const damp = Math.exp(-d[b + P.DRAG] * dt)
+  const phase = d[b + P.PHASE]
+  const vx = d[b + P.VX] * damp + d[b + P.SWAY] * Math.sin(phase) * dt
+  const vy = d[b + P.VY] * damp + d[b + P.GRAV] * dt
+  d[b + P.VX] = vx
+  d[b + P.VY] = vy
+  d[b + P.X] += vx * dt
+  d[b + P.Y] += vy * dt
+  d[b + P.PHASE] = phase + d[b + P.FREQ] * dt
+  d[b + P.ROT] += d[b + P.VROT] * dt
+  d[b + P.FLIP] += d[b + P.VFLIP] * dt
 }
 
 export function anchorRect(anchor: Anchor): { left: number; top: number; width: number; height: number } {

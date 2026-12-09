@@ -16,5 +16,5 @@ export const hasBrandFeather = Boolean(brandFeather)
 
 export const feather = (opts: ShapeOptions = {}): Shape =>
   brandFeather
-    ? svg(brandFeather, { motion: 'glide', ...opts })
-    : path(GENERIC_FEATHER, { viewBox: [24, 46], motion: 'glide', ...opts })
+    ? svg(brandFeather, { motion: 'feather', ...opts })
+    : path(GENERIC_FEATHER, { viewBox: [24, 46], motion: 'feather', ...opts })
