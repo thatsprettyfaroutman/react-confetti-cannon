@@ -161,9 +161,10 @@ export class Engine {
     const vh = window.innerHeight
     const out: PreviewPath[] = []
     const size = (cfg.size[0] + cfg.size[1]) / 2
-    const kinds = new Set(cfg.shapes.map((s) => s.motion))
+    const motionOf = (s: (typeof cfg.shapes)[number]) => cfg.motion ?? s.motion
+    const kinds = new Set(cfg.shapes.map(motionOf))
     for (const kind of kinds) {
-      const shape = cfg.shapes.find((s) => s.motion === kind)!
+      const shape = cfg.shapes.find((s) => motionOf(s) === kind)!
       for (const power of powers) {
         const d = new Float32Array(S)
         const a = cannon.angle * DEG
@@ -265,9 +266,10 @@ export class Engine {
     let totalWeight = 0
     const pool = cfg.shapes.map((shape) => {
       const colors = shape.tintable ? (shape.colors ?? cfg.colors) : [null]
-      const sprites = colors.map((color) => atlas.get(shape, color, px * shape.scale))
+      const motion = cfg.motion ?? shape.motion
+      const sprites = colors.map((color) => atlas.get(shape, color, px * shape.scale, motion))
       totalWeight += shape.weight
-      return { weight: shape.weight, sprites, feather: shape.motion === 'feather', scale: shape.scale }
+      return { weight: shape.weight, sprites, feather: motion === 'feather', scale: shape.scale }
     })
     return { group: this.nextGroup++, cfg, anchor, vh: window.innerHeight, pool, totalWeight }
   }

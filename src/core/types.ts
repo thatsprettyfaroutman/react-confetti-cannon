@@ -82,6 +82,8 @@ export interface ConfettiConfig {
   delay?: number
   /** Physics for `motion: 'feather'` shapes. */
   feather?: FeatherConfig
+  /** Override every shape's motion (e.g. try feathers with paper physics). */
+  motion?: Motion
   /**
    * What to do when the user prefers reduced motion.
    * - `reduce` (default): a quarter of the pieces, no stream
@@ -91,7 +93,10 @@ export interface ConfettiConfig {
   reducedMotion?: 'reduce' | 'skip' | 'ignore'
 }
 
-export type ResolvedConfig = Required<Omit<ConfettiConfig, 'feather'>> & { feather: Required<FeatherConfig> }
+export type ResolvedConfig = Required<Omit<ConfettiConfig, 'feather' | 'motion'>> & {
+  feather: Required<FeatherConfig>
+  motion?: Motion
+}
 
 /** Something cannons can be positioned relative to. */
 export type Anchor = Element | null | undefined | (() => Element | DOMRect | null | undefined)

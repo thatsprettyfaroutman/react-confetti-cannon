@@ -19,7 +19,7 @@ const PREFIX = 'react-confetti-cannon:'
 const PX_PER_POWER = 40
 
 type NumKey = 'burst' | 'stream' | 'streamDuration' | 'gravity' | 'drag' | 'flutter' | 'spin' | 'powerVariance' | 'lifetime'
-type Editable = Pick<ResolvedConfig, NumKey | 'cannons' | 'size' | 'feather'>
+type Editable = Pick<ResolvedConfig, NumKey | 'cannons' | 'size' | 'feather' | 'motion'>
 type FeatherKey = keyof FeatherConfig
 
 const NUM_FIELDS: { key: NumKey; label: string; min: number; max: number; step: number }[] = [
@@ -138,6 +138,7 @@ function toCode(cfg: Editable, code: ConfettiConfig | undefined) {
   }
   if (cfg.size[0] !== d.size[0] || cfg.size[1] !== d.size[1] || code?.size)
     lines.push(`  size: [${fmt(cfg.size[0])}, ${fmt(cfg.size[1])}],`)
+  if (cfg.motion) lines.push(`  motion: '${cfg.motion}',`)
   const feather = FEATHER_FIELDS.filter(({ key }) => cfg.feather[key] !== FEATHER_DEFAULTS[key] || code?.feather?.[key] !== undefined)
   if (feather.length) lines.push(`  feather: { ${feather.map(({ key }) => `${key}: ${fmt(cfg.feather[key])}`).join(', ')} },`)
   lines.push('}')
@@ -599,8 +600,8 @@ function EntryControls({
   setAutoFire: (v: boolean) => void
 }) {
   const { code, base, cfg, override, update } = useEditable(name, entry)
-  const hasFeather = cfg.shapes.some((s) => s.motion === 'feather')
-  const hasTumble = cfg.shapes.some((s) => s.motion !== 'feather')
+  const hasFeather = cfg.shapes.some((s) => (cfg.motion ?? s.motion) === 'feather')
+  const hasTumble = cfg.shapes.some((s) => (cfg.motion ?? s.motion) !== 'feather')
   const selected = useSelection()
   const i = clamp(selected, 0, Math.max(0, cfg.cannons.length - 1))
   const cannon = cfg.cannons[i] as Cannon | undefined
@@ -687,6 +688,28 @@ function EntryControls({
 
       <div className="rcc-section">
         <span className="rcc-label">Pieces</span>
+        <div className="rcc-row" title="Override every shape's motion">
+          <span className="rcc-note rcc-grow">Motion</span>
+          {(
+            [
+              [undefined, 'Shapes'],
+              ['tumble', 'Tumble'],
+              ['feather', 'Feather'],
+            ] as const
+          ).map(([m, label]) => (
+            <button
+              key={label}
+              className={`rcc-btn${cfg.motion === m ? ' rcc-on' : ''}`}
+              title={m ? `Every piece uses ${m} physics` : 'Each shape uses its own motion'}
+              onClick={() => {
+                update({ motion: m })
+                if (autoFire) onFire()
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         {NUM_FIELDS.slice(0, 3).map((f) => (
           <Field key={f.key} label={f.label} min={f.min} max={f.max} step={f.step} value={cfg[f.key]} changed={cfg[f.key] !== base[f.key]} onChange={(v) => update({ [f.key]: v })} onCommit={commit} />
         ))}

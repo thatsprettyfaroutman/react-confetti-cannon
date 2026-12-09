@@ -38,6 +38,15 @@ const feathers = defineConfetti({
   ],
 })
 
+// Same feathers with the regular paper-confetti physics, for comparison.
+const feathersClassic = defineConfetti({
+  ...feathers,
+  motion: 'tumble',
+  drag: 4,
+  flutter: 1.2,
+  spin: 0.6,
+})
+
 const pop = defineConfetti({
   cannons: [{ x: 0.5, y: 0.5, angle: 0, spread: 360, power: 1.1 }],
   burst: 70,
@@ -73,6 +82,7 @@ export function App() {
       note: hasBrandFeather ? 'Brand feather, 3D feather physics' : 'Generic feather (add demo/private/*feather*.svg)',
       ...useConfetti(feathers, { name: 'feathers' }),
     },
+    { title: 'Feathers · classic', note: 'Same feathers, paper-confetti physics', ...useConfetti(feathersClassic, { name: 'feathers classic' }) },
     { title: 'Emoji', note: '🎉 ✨ 🪶 as pieces', ...useConfetti(emojis, { name: 'emoji' }) },
     { title: 'Stress', note: '3000 pieces at once', ...useConfetti(stress, { name: 'stress' }) },
   ]

@@ -46,12 +46,12 @@ export class Atlas {
   }
 
   /** Sprite index for this shape/colour at roughly `px` device pixels (longest side). */
-  get(shape: Shape, color: ColorSpec | null, px: number): number {
+  get(shape: Shape, color: ColorSpec | null, px: number, motion = shape.motion): number {
     px = Math.min(256, Math.max(16, Math.ceil(px / 8) * 8))
-    const key = `${shape.id}|${shape.motion}|${px}|${color == null ? '' : typeof color === 'string' ? color : JSON.stringify(color)}`
+    const key = `${shape.id}|${motion}|${px}|${color == null ? '' : typeof color === 'string' ? color : JSON.stringify(color)}`
     const hit = this.keys.get(key)
     if (hit !== undefined) return hit
-    const index = this.bake(shape, color, px)
+    const index = this.bake(shape, color, px, motion === 'feather')
     this.keys.set(key, index)
     return index
   }
@@ -65,13 +65,12 @@ export class Atlas {
     return this.metas.get(shapeId)
   }
 
-  private bake(shape: Shape, color: ColorSpec | null, px: number): number {
+  private bake(shape: Shape, color: ColorSpec | null, px: number, feather: boolean): number {
     const a = shape.aspect
     const bw = Math.max(1, Math.round(a >= 1 ? px : px * a))
     const bh = Math.max(1, Math.round(a >= 1 ? px / a : px))
     const sw = bw + PAD * 2
     const sh = bh + PAD * 2
-    const feather = shape.motion === 'feather'
     const shades = feather ? Array.from({ length: SHADE_LEVELS }, (_, k) => shadeFactor(k)) : TUMBLE_SHADES
 
     // Draw on a scratch canvas so shapes can use unbounded composite ops freely.
