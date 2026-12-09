@@ -35,6 +35,19 @@ export function CelebrateButton() {
 
 `fire()` returns a promise that resolves when the last piece of that shot is gone. Outside React, use `fire(config)` from the package directly.
 
+### Presets
+
+Styles (look) and physics (motion) are separate, so mix and match:
+
+```tsx
+import { styles, physics, useConfetti } from 'react-confetti-cannon'
+
+const { fire } = useConfetti({ ...styles.feathers, ...physics.paper, cannons })
+```
+
+- `styles`: `confetti`, `pastel`, `metallic`, `feathers`, `emoji` (shapes, colours, size, density)
+- `physics`: `paper`, `floaty`, `snappy`, `feather`, `featherGentle`, `featherWild` (complete physics, including `motion`, which overrides the shapes' own)
+
 ### Cannons
 
 | field    | meaning                                                                          |
