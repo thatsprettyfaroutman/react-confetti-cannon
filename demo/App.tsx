@@ -22,11 +22,11 @@ const STRESS: Cannon[] = [
   { x: 0.75, y: 1, angle: -8, spread: 60, power: 4.4 },
 ]
 const POP: Cannon[] = [{ x: 0.5, y: 0.5, angle: 0, spread: 360, power: 1.1 }]
-// Hidden behind the hero card, aimed up past its top edge.
+// Hidden behind the hero card, aimed up past its top edge (tuned in the editor).
 const BEHIND: Cannon[] = [
-  { x: 0.22, y: 0.3, angle: -14, spread: 30, power: 3.4 },
-  { x: 0.5, y: 0.25, angle: 0, spread: 36, power: 3.8 },
-  { x: 0.78, y: 0.3, angle: 14, spread: 30, power: 3.4 },
+  { x: 0.501, y: 0.715, angle: 0, spread: 104, power: 3.8 },
+  { x: 0.274, y: 0.722, angle: -21.5, spread: 84, power: 3.1 },
+  { x: 0.726, y: 0.722, angle: 21.5, spread: 84, power: 3.1 },
 ]
 
 /** useState persisted in localStorage, so reloads keep your picks. */
@@ -50,7 +50,7 @@ export function App() {
   const main = useConfetti({ ...style, ...phys, cannons: CORNERS }, { name: 'main' })
   const pop = useConfetti({ ...style, ...phys, cannons: POP, burst: 60, stream: 0 }, { name: 'button pop', anchor: buttonRef })
   const hero = useConfetti(
-    { ...style, ...phys, cannons: BEHIND, layer: { rise: 'behind', fall: 'front' } },
+    { ...style, ...phys, cannons: BEHIND, burst: 164, layer: { rise: 'behind', fall: 'front' } },
     { name: 'behind the card', anchor: heroRef },
   )
   const stress = useConfetti({ ...style, ...phys, cannons: STRESS, burst: 1500, stream: 0 }, { name: 'stress' })

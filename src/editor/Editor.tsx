@@ -32,7 +32,7 @@ const PREFIX = 'react-confetti-cannon:'
 const PX_PER_POWER = 40
 
 type NumKey = 'burst' | 'stream' | 'streamDuration' | 'gravity' | 'drag' | 'flutter' | 'spin' | 'powerVariance' | 'lifetime'
-type Editable = Pick<ResolvedConfig, NumKey | 'cannons' | 'size' | 'feather' | 'motion'>
+type Editable = Pick<ResolvedConfig, NumKey | 'cannons' | 'size' | 'feather' | 'motion'> & Partial<Pick<ResolvedConfig, 'shapes'>>
 type FeatherKey = keyof FeatherConfig
 
 const NUM_FIELDS: { key: NumKey; label: string; min: number; max: number; step: number }[] = [
@@ -146,13 +146,15 @@ function toCode(cfg: Editable, code: ConfettiConfig | undefined) {
     lines.push(`    { x: ${fmt(c.x)}, y: ${fmt(c.y)}, angle: ${fmt(c.angle)}, spread: ${fmt(c.spread)}, power: ${fmt(c.power)} },`)
   }
   lines.push('  ],')
+  const motions = new Set((cfg.shapes ?? []).map((s) => cfg.motion ?? s.motion))
   for (const { key } of NUM_FIELDS) {
+    if (TUMBLE_ONLY.has(key) && !motions.has('tumble')) continue
     if (cfg[key] !== d[key] || code?.[key] !== undefined) lines.push(`  ${key}: ${fmt(cfg[key])},`)
   }
   if (cfg.size[0] !== d.size[0] || cfg.size[1] !== d.size[1] || code?.size)
     lines.push(`  size: [${fmt(cfg.size[0])}, ${fmt(cfg.size[1])}],`)
   if (cfg.motion) lines.push(`  motion: '${cfg.motion}',`)
-  const feather = FEATHER_FIELDS.filter(({ key }) => cfg.feather[key] !== FEATHER_DEFAULTS[key] || code?.feather?.[key] !== undefined)
+  const feather = !motions.has('feather') ? [] : FEATHER_FIELDS.filter(({ key }) => cfg.feather[key] !== FEATHER_DEFAULTS[key] || code?.feather?.[key] !== undefined)
   if (feather.length) lines.push(`  feather: { ${feather.map(({ key }) => `${key}: ${fmt(cfg.feather[key])}`).join(', ')} },`)
   lines.push('}')
   return lines.join('\n')
