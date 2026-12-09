@@ -1,0 +1,755 @@
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react'
+import { createPortal } from 'react-dom'
+import { defaults, resolveConfig } from '../core/defaults'
+import { anchorRect } from '../core/engine'
+import { engine, registry, type RegistryEntry } from '../core/registry'
+import type { Cannon, ConfettiConfig, ResolvedConfig } from '../core/types'
+import { CSS } from './styles'
+
+export interface ConfettiEditorProps {
+  /** Toggle shortcut. Default `alt+c` (⌥C). */
+  hotkey?: string
+  /** Start open. Otherwise the open state is remembered per tab. */
+  defaultOpen?: boolean
+  /** Show the small 🎉 button that opens the editor. Default true. */
+  launcher?: boolean
+}
+
+const PREFIX = 'react-confetti-cannon:'
+const PX_PER_POWER = 40
+
+type NumKey = 'burst' | 'stream' | 'streamDuration' | 'gravity' | 'drag' | 'flutter' | 'spin' | 'powerVariance' | 'lifetime'
+type Editable = Pick<ResolvedConfig, NumKey | 'cannons' | 'size'>
+
+const NUM_FIELDS: { key: NumKey; label: string; min: number; max: number; step: number }[] = [
+  { key: 'burst', label: 'Burst', min: 0, max: 500, step: 1 },
+  { key: 'stream', label: 'Stream', min: 0, max: 1000, step: 1 },
+  { key: 'streamDuration', label: 'Stream s', min: 0.1, max: 10, step: 0.1 },
+  { key: 'gravity', label: 'Gravity', min: 0, max: 4, step: 0.01 },
+  { key: 'drag', label: 'Drag', min: 0, max: 12, step: 0.05 },
+  { key: 'flutter', label: 'Flutter', min: 0, max: 4, step: 0.05 },
+  { key: 'spin', label: 'Spin', min: 0, max: 4, step: 0.05 },
+  { key: 'powerVariance', label: 'Power var', min: 0, max: 1, step: 0.01 },
+  { key: 'lifetime', label: 'Lifetime', min: 1, max: 30, step: 0.5 },
+]
+
+const CANNON_FIELDS: { key: keyof Cannon; label: string; min: number; max: number; step: number }[] = [
+  { key: 'x', label: 'X', min: 0, max: 1, step: 0.001 },
+  { key: 'y', label: 'Y', min: 0, max: 1, step: 0.001 },
+  { key: 'angle', label: 'Angle', min: -180, max: 180, step: 0.5 },
+  { key: 'spread', label: 'Spread', min: 0, max: 360, step: 1 },
+  { key: 'power', label: 'Power', min: 0, max: 10, step: 0.05 },
+]
+
+const round = (v: number, step = 0.001) => {
+  const decimals = Math.max(0, Math.ceil(-Math.log10(step)))
+  return Number((Math.round(v / step) * step).toFixed(decimals))
+}
+const fmt = (v: number) => String(round(v))
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
+const DEG = Math.PI / 180
+const dir = (deg: number) => ({ x: Math.sin(deg * DEG), y: -Math.cos(deg * DEG) })
+
+// --- persistence --------------------------------------------------------------
+
+const storage = () => {
+  try {
+    return window.localStorage
+  } catch {
+    return undefined
+  }
+}
+
+function loadOverrides() {
+  const ls = storage()
+  if (!ls) return
+  const reg = registry()
+  for (let i = 0; i < ls.length; i++) {
+    const key = ls.key(i)
+    if (!key?.startsWith(`${PREFIX}override:`)) continue
+    try {
+      reg.overrides.set(key.slice(`${PREFIX}override:`.length), JSON.parse(ls.getItem(key)!))
+    } catch {
+      /* ignore corrupt entries */
+    }
+  }
+  reg.emit()
+}
+
+function saveOverride(name: string, override: ConfettiConfig | undefined) {
+  registry().setOverride(name, override)
+  const ls = storage()
+  if (!ls) return
+  if (override) ls.setItem(`${PREFIX}override:${name}`, JSON.stringify(override))
+  else ls.removeItem(`${PREFIX}override:${name}`)
+}
+
+const usePersisted = <T,>(key: string, initial: T, store: 'local' | 'session' = 'local') => {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const raw = (store === 'local' ? localStorage : sessionStorage).getItem(PREFIX + key)
+      return raw == null ? initial : (JSON.parse(raw) as T)
+    } catch {
+      return initial
+    }
+  })
+  const set = useCallback(
+    (v: T) => {
+      setValue(v)
+      try {
+        ;(store === 'local' ? localStorage : sessionStorage).setItem(PREFIX + key, JSON.stringify(v))
+      } catch {
+        /* private mode etc. */
+      }
+    },
+    [key, store],
+  )
+  return [value, set] as const
+}
+
+// --- code export --------------------------------------------------------------
+
+function toCode(cfg: Editable, code: ConfettiConfig | undefined) {
+  const d = defaults()
+  const lines = ['{', '  cannons: [']
+  for (const c of cfg.cannons) {
+    lines.push(`    { x: ${fmt(c.x)}, y: ${fmt(c.y)}, angle: ${fmt(c.angle)}, spread: ${fmt(c.spread)}, power: ${fmt(c.power)} },`)
+  }
+  lines.push('  ],')
+  for (const { key } of NUM_FIELDS) {
+    if (cfg[key] !== d[key] || code?.[key] !== undefined) lines.push(`  ${key}: ${fmt(cfg[key])},`)
+  }
+  if (cfg.size[0] !== d.size[0] || cfg.size[1] !== d.size[1] || code?.size)
+    lines.push(`  size: [${fmt(cfg.size[0])}, ${fmt(cfg.size[1])}],`)
+  lines.push('}')
+  return lines.join('\n')
+}
+
+// --- component ----------------------------------------------------------------
+
+/**
+ * Visual editor for named cannons (`useConfetti(config, { name })`).
+ * Mount it in development only:
+ *
+ * ```tsx
+ * {process.env.NODE_ENV === 'development' && <ConfettiEditor />}
+ * ```
+ */
+export function ConfettiEditor(props: ConfettiEditorProps) {
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    if (!document.getElementById('rcc-editor-css')) {
+      const style = document.createElement('style')
+      style.id = 'rcc-editor-css'
+      style.textContent = CSS
+      document.head.appendChild(style)
+    }
+    loadOverrides()
+    setReady(true)
+  }, [])
+  return ready ? createPortal(<EditorRoot {...props} />, document.body) : null
+}
+
+function matchesHotkey(e: KeyboardEvent, hotkey: string) {
+  const parts = hotkey.toLowerCase().split('+')
+  const key = parts.pop()!
+  const want = (m: string) => parts.includes(m)
+  if (e.altKey !== want('alt') || e.shiftKey !== want('shift')) return false
+  if (e.ctrlKey !== want('ctrl') || e.metaKey !== (want('meta') || want('cmd'))) return false
+  // `code` so ⌥C still matches on macOS (where e.key is "ç").
+  return e.code.toLowerCase() === (key.length === 1 ? `key${key}` : key) || e.key.toLowerCase() === key
+}
+
+const isTyping = (t: EventTarget | null) =>
+  t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
+
+function EditorRoot({ hotkey = 'alt+c', defaultOpen = false, launcher = true }: ConfettiEditorProps) {
+  const reg = registry()
+  useSyncExternalStore(reg.subscribe, reg.getVersion, reg.getVersion)
+  const [open, setOpen] = usePersisted('open', defaultOpen, 'session')
+  const [autoFire, setAutoFire] = usePersisted('autofire', true)
+  const [left, setLeft] = usePersisted('left', false)
+  const [selected, setSelected] = useState<string>()
+
+  const names = [...reg.entries.keys()]
+  const name = selected && reg.entries.has(selected) ? selected : names[0]
+  const entry = name ? reg.entries.get(name) : undefined
+
+  const fireSelected = useCallback(() => void entry?.fire(), [entry])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (matchesHotkey(e, hotkey)) {
+        e.preventDefault()
+        setOpen(!open)
+      } else if (open && !isTyping(e.target) && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'f') {
+        fireSelected()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [hotkey, open, setOpen, fireSelected])
+
+  return (
+    <div className="rcc-root">
+      {open ? (
+        <>
+          {entry && name && <Stage key={name} name={name} entry={entry} autoFire={autoFire} />}
+          <Panel
+            names={names}
+            name={name}
+            entry={entry}
+            onSelect={setSelected}
+            onClose={() => setOpen(false)}
+            onFire={fireSelected}
+            autoFire={autoFire}
+            setAutoFire={setAutoFire}
+            left={left}
+            setLeft={setLeft}
+            hotkey={hotkey}
+          />
+        </>
+      ) : (
+        launcher && (
+          <button className="rcc-launcher" title={`Confetti editor (${hotkey})`} onClick={() => setOpen(true)}>
+            🎉
+          </button>
+        )
+      )}
+    </div>
+  )
+}
+
+/** Effective config of an entry plus a patch function. */
+function useEditable(name: string, entry: RegistryEntry) {
+  const reg = registry()
+  const code = entry.config()
+  const override = reg.overrides.get(name)
+  const base = resolveConfig(code)
+  const cfg = resolveConfig(code, override)
+  const update = (patch: Partial<Editable>) => saveOverride(name, { ...override, ...patch })
+  return { code, base, cfg, override, update }
+}
+
+// Selected cannon index lives outside both Stage and Panel so they stay in sync.
+const selection = {
+  index: 0,
+  listeners: new Set<() => void>(),
+  set(i: number) {
+    this.index = i
+    this.listeners.forEach((l) => l())
+  },
+  subscribe(fn: () => void) {
+    selection.listeners.add(fn)
+    return () => void selection.listeners.delete(fn)
+  },
+  get: () => selection.index,
+}
+const useSelection = () => useSyncExternalStore(selection.subscribe, selection.get, selection.get)
+
+// --- on-screen handles ----------------------------------------------------------
+
+type Box = { left: number; top: number; width: number; height: number; vw: number; vh: number; isViewport: boolean }
+
+function useAnchorBox(entry: RegistryEntry): Box {
+  const [box, setBox] = useState<Box>(() => measure(entry))
+  useEffect(() => {
+    let raf = 0
+    const loop = () => {
+      const next = measure(entry)
+      setBox((prev) =>
+        prev.left === next.left &&
+        prev.top === next.top &&
+        prev.width === next.width &&
+        prev.height === next.height &&
+        prev.vw === next.vw &&
+        prev.vh === next.vh
+          ? prev
+          : next,
+      )
+      raf = requestAnimationFrame(loop)
+    }
+    loop()
+    return () => cancelAnimationFrame(raf)
+  }, [entry])
+  return box
+}
+
+function measure(entry: RegistryEntry): Box {
+  const a = typeof entry.anchor === 'function' ? entry.anchor() : entry.anchor
+  const r = anchorRect(entry.anchor)
+  return {
+    left: r.left,
+    top: r.top,
+    width: r.width,
+    height: r.height,
+    vw: window.innerWidth,
+    vh: window.innerHeight,
+    isViewport: !a,
+  }
+}
+
+/** Where a piece flies with no sway: analytic solution for linear drag. */
+function trajectory(o: { x: number; y: number }, angle: number, speed: number, g: number, k: number, vh: number) {
+  k = Math.max(0.01, k)
+  const d = dir(angle)
+  const vx = d.x * speed
+  const vy = d.y * speed
+  const pts: string[] = []
+  for (let t = 0; t <= 5; t += 1 / 30) {
+    const e = 1 - Math.exp(-k * t)
+    const x = o.x + (vx / k) * e
+    const y = o.y + (g / k) * t + ((vy - g / k) / k) * e
+    pts.push(`${x.toFixed(1)},${y.toFixed(1)}`)
+    if (y > vh + 40) break
+  }
+  return pts.join(' ')
+}
+
+type DragKind = { kind: 'move' } | { kind: 'tip' } | { kind: 'spread'; side: 1 | -1 }
+
+function Stage({ name, entry, autoFire }: { name: string; entry: RegistryEntry; autoFire: boolean }) {
+  const { cfg, update } = useEditable(name, entry)
+  const box = useAnchorBox(entry)
+  const current = useSelection()
+  const drag = useRef<(DragKind & { i: number }) | null>(null)
+
+  const origin = (c: Cannon) => ({ x: box.left + c.x * box.width, y: box.top + c.y * box.height })
+
+  const setCannon = (i: number, patch: Partial<Cannon>) =>
+    update({ cannons: cfg.cannons.map((c, j) => (j === i ? { ...c, ...patch } : c)) })
+
+  const down = (i: number, kind: DragKind) => (e: ReactPointerEvent<SVGElement>) => {
+    e.preventDefault()
+    e.stopPropagation()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    drag.current = { ...kind, i }
+    selection.set(i)
+  }
+
+  const move = (e: ReactPointerEvent<SVGElement>) => {
+    const d = drag.current
+    if (!d) return
+    const c = cfg.cannons[d.i]
+    if (!c) return
+    if (d.kind === 'move') {
+      let x = (e.clientX - box.left) / box.width
+      let y = (e.clientY - box.top) / box.height
+      if (e.shiftKey) {
+        x = Math.round(x * 20) / 20
+        y = Math.round(y * 20) / 20
+      }
+      const lo = box.isViewport ? 0 : -2
+      const hi = box.isViewport ? 1 : 3
+      setCannon(d.i, { x: round(clamp(x, lo, hi)), y: round(clamp(y, lo, hi)) })
+      return
+    }
+    const o = origin(c)
+    const dx = e.clientX - o.x
+    const dy = e.clientY - o.y
+    let angle = Math.atan2(dx, -dy) / DEG
+    if (d.kind === 'tip') {
+      if (e.shiftKey) angle = Math.round(angle / 15) * 15
+      setCannon(d.i, { angle: round(angle, 0.5), power: round(clamp(Math.hypot(dx, dy) / PX_PER_POWER, 0, 20), 0.05) })
+    } else {
+      let diff = (((angle - c.angle) % 360) + 540) % 360 - 180
+      diff *= d.side
+      setCannon(d.i, { spread: round(clamp(diff * 2, 0, 360), 1) })
+    }
+  }
+
+  const up = () => {
+    if (!drag.current) return
+    drag.current = null
+    if (autoFire) void entry.fire()
+  }
+
+  const handlers = { onPointerMove: move, onPointerUp: up, onPointerCancel: up }
+  const vhPx = window.innerHeight
+  const minSpeed = 1 - cfg.powerVariance
+
+  return (
+    <svg className="rcc-svg">
+      {!box.isViewport && (
+        <rect
+          x={box.left}
+          y={box.top}
+          width={box.width}
+          height={box.height}
+          fill="none"
+          stroke="rgba(255,212,59,0.8)"
+          strokeDasharray="4 4"
+          rx={4}
+        />
+      )}
+      {cfg.cannons.map((c, i) => {
+        const o = origin(c)
+        const L = Math.max(36, c.power * PX_PER_POWER)
+        const tip = { x: o.x + dir(c.angle).x * c.power * PX_PER_POWER, y: o.y + dir(c.angle).y * c.power * PX_PER_POWER }
+        const a1 = c.angle - c.spread / 2
+        const a2 = c.angle + c.spread / 2
+        const p1 = { x: o.x + dir(a1).x * L, y: o.y + dir(a1).y * L }
+        const p2 = { x: o.x + dir(a2).x * L, y: o.y + dir(a2).y * L }
+        const k1 = { x: o.x + dir(a1).x * L * 0.72, y: o.y + dir(a1).y * L * 0.72 }
+        const k2 = { x: o.x + dir(a2).x * L * 0.72, y: o.y + dir(a2).y * L * 0.72 }
+        const wedge =
+          c.spread >= 359.5
+            ? `M ${o.x - L} ${o.y} a ${L} ${L} 0 1 0 ${2 * L} 0 a ${L} ${L} 0 1 0 ${-2 * L} 0`
+            : `M ${o.x} ${o.y} L ${p1.x} ${p1.y} A ${L} ${L} 0 ${c.spread > 180 ? 1 : 0} 1 ${p2.x} ${p2.y} Z`
+        const active = i === current
+        const g = cfg.gravity * vhPx
+        const speed = c.power * vhPx
+        return (
+          <g key={i} opacity={active ? 1 : 0.55}>
+            {active && (
+              <>
+                <polyline
+                  points={trajectory(o, c.angle, speed, g, cfg.drag, vhPx)}
+                  fill="none"
+                  stroke="rgba(255,212,59,0.9)"
+                  strokeWidth={1.5}
+                  strokeDasharray="2 5"
+                  strokeLinecap="round"
+                />
+                {minSpeed < 0.98 && (
+                  <polyline
+                    points={trajectory(o, c.angle, speed * minSpeed, g, cfg.drag, vhPx)}
+                    fill="none"
+                    stroke="rgba(255,212,59,0.45)"
+                    strokeWidth={1.5}
+                    strokeDasharray="2 5"
+                    strokeLinecap="round"
+                  />
+                )}
+                {[a1, a2].map((a, j) => (
+                  <polyline
+                    key={j}
+                    points={trajectory(o, a, speed, g, cfg.drag, vhPx)}
+                    fill="none"
+                    stroke="rgba(255,255,255,0.35)"
+                    strokeWidth={1}
+                    strokeDasharray="1 6"
+                    strokeLinecap="round"
+                  />
+                ))}
+              </>
+            )}
+            <path d={wedge} fill="rgba(255,212,59,0.14)" stroke="rgba(255,212,59,0.6)" strokeWidth={1} />
+            <line x1={o.x} y1={o.y} x2={tip.x} y2={tip.y} stroke="var(--rcc-handle)" strokeWidth={2} />
+            {/* spread knobs */}
+            {(
+              [
+                [k1, -1],
+                [k2, 1],
+              ] as const
+            ).map(([k, side]) => (
+              <circle
+                key={side}
+                className="rcc-hit"
+                cx={k.x}
+                cy={k.y}
+                r={6}
+                fill="var(--rcc-accent)"
+                stroke="rgba(0,0,0,0.5)"
+                onPointerDown={down(i, { kind: 'spread', side })}
+                {...handlers}
+              >
+                <title>Spread {fmt(c.spread)}° (drag)</title>
+              </circle>
+            ))}
+            {/* tip: angle + power */}
+            <circle
+              className="rcc-hit"
+              cx={tip.x}
+              cy={tip.y}
+              r={8}
+              fill="var(--rcc-handle)"
+              stroke="rgba(0,0,0,0.5)"
+              onPointerDown={down(i, { kind: 'tip' })}
+              {...handlers}
+            >
+              <title>Angle {fmt(c.angle)}°, power {fmt(c.power)} (drag, shift snaps 15°)</title>
+            </circle>
+            {/* body: position */}
+            <g className="rcc-hit" onPointerDown={down(i, { kind: 'move' })} {...handlers}>
+              <circle cx={o.x} cy={o.y} r={13} fill="rgba(16,18,28,0.9)" stroke={active ? 'var(--rcc-accent)' : 'white'} strokeWidth={2} />
+              <text x={o.x} y={o.y} fill="white" fontSize={11} fontWeight={700} textAnchor="middle" dominantBaseline="central">
+                {i + 1}
+              </text>
+              <title>Cannon {i + 1}: drag to move (shift snaps)</title>
+            </g>
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
+
+// --- panel ----------------------------------------------------------------------
+
+function NumberInput({ value, step, onChange, onCommit }: { value: number; step: number; onChange: (v: number) => void; onCommit: () => void }) {
+  const [draft, setDraft] = useState<string>()
+  return (
+    <input
+      type="number"
+      step={step}
+      value={draft ?? fmt(value)}
+      onFocus={() => setDraft(fmt(value))}
+      onChange={(e) => {
+        setDraft(e.target.value)
+        const v = parseFloat(e.target.value)
+        if (!Number.isNaN(v)) onChange(v)
+      }}
+      onBlur={() => {
+        setDraft(undefined)
+        onCommit()
+      }}
+      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+    />
+  )
+}
+
+function Field(props: {
+  label: string
+  value: number
+  min: number
+  max: number
+  step: number
+  changed: boolean
+  onChange: (v: number) => void
+  onCommit: () => void
+}) {
+  const { label, value, min, max, step, changed, onChange, onCommit } = props
+  return (
+    <label className={`rcc-field${changed ? ' rcc-changed' : ''}`} title={changed ? 'Changed from the value in code' : undefined}>
+      <span>{label}</span>
+      <input
+        type="range"
+        min={min}
+        max={Math.max(max, value)}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(round(+e.target.value, step))}
+        onPointerUp={onCommit}
+        onKeyUp={onCommit}
+      />
+      <NumberInput value={value} step={step} onChange={onChange} onCommit={onCommit} />
+    </label>
+  )
+}
+
+function Panel(props: {
+  names: string[]
+  name: string | undefined
+  entry: RegistryEntry | undefined
+  onSelect: (n: string) => void
+  onClose: () => void
+  onFire: () => void
+  autoFire: boolean
+  setAutoFire: (v: boolean) => void
+  left: boolean
+  setLeft: (v: boolean) => void
+  hotkey: string
+}) {
+  const { names, name, entry, onSelect, onClose, onFire, autoFire, setAutoFire, left, setLeft, hotkey } = props
+  return (
+    <div className={`rcc-panel${left ? ' rcc-left' : ''}`}>
+      <div className="rcc-section">
+        <div className="rcc-row">
+          <span className="rcc-title rcc-grow">🎉 Confetti</span>
+          <button className="rcc-btn rcc-icon" title="Move panel to the other side" onClick={() => setLeft(!left)}>
+            ⇄
+          </button>
+          <button className="rcc-btn rcc-icon" title={`Close (${hotkey})`} onClick={onClose}>
+            ✕
+          </button>
+        </div>
+        {names.length > 1 && (
+          <select className="rcc-select" value={name} onChange={(e) => onSelect(e.target.value)}>
+            {names.map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        )}
+        {names.length === 1 && <span className="rcc-note">Editing “{name}”</span>}
+      </div>
+      {entry && name ? (
+        <EntryControls key={name} name={name} entry={entry} onFire={onFire} autoFire={autoFire} setAutoFire={setAutoFire} />
+      ) : (
+        <div className="rcc-section rcc-note">
+          No named cannons on this page. Give one a name to edit it:
+          <code>useConfetti(config, {'{'} name: 'celebrate' {'}'})</code>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function EntryControls({
+  name,
+  entry,
+  onFire,
+  autoFire,
+  setAutoFire,
+}: {
+  name: string
+  entry: RegistryEntry
+  onFire: () => void
+  autoFire: boolean
+  setAutoFire: (v: boolean) => void
+}) {
+  const { code, base, cfg, override, update } = useEditable(name, entry)
+  const selected = useSelection()
+  const i = clamp(selected, 0, Math.max(0, cfg.cannons.length - 1))
+  const cannon = cfg.cannons[i] as Cannon | undefined
+  const baseCannon = base.cannons[i] as Cannon | undefined
+  const [copied, setCopied] = useState<'ok' | string | undefined>()
+  const commit = () => autoFire && onFire()
+
+  const setCannons = (cannons: Cannon[], select = i) => {
+    update({ cannons })
+    selection.set(select)
+  }
+  const anchorEl = typeof entry.anchor === 'function' ? entry.anchor() : entry.anchor
+  const anchorLabel =
+    anchorEl instanceof Element
+      ? `${anchorEl.tagName.toLowerCase()}${anchorEl.id ? `#${anchorEl.id}` : ''}${
+          anchorEl.classList[0] ? `.${anchorEl.classList[0]}` : ''
+        }`
+      : 'viewport'
+
+  const copy = async () => {
+    const text = toCode(cfg, code)
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied('ok')
+      setTimeout(() => setCopied(undefined), 1500)
+    } catch {
+      setCopied(text)
+    }
+  }
+
+  return (
+    <>
+      <div className="rcc-section">
+        <div className="rcc-row">
+          <span className="rcc-label rcc-grow">Cannons · {anchorLabel}</span>
+        </div>
+        <div className="rcc-row">
+          {cfg.cannons.map((_, j) => (
+            <button key={j} className={`rcc-btn rcc-icon${j === i ? ' rcc-on' : ''}`} onClick={() => selection.set(j)}>
+              {j + 1}
+            </button>
+          ))}
+          <span className="rcc-grow" />
+          <button
+            className="rcc-btn rcc-icon"
+            title="Add cannon"
+            onClick={() => setCannons([...cfg.cannons, { x: 0.5, y: 0.5, angle: 0, spread: 50, power: 3 }], cfg.cannons.length)}
+          >
+            ＋
+          </button>
+          <button
+            className="rcc-btn"
+            title="Add a mirrored copy of this cannon"
+            disabled={!cannon}
+            onClick={() =>
+              cannon &&
+              setCannons([...cfg.cannons, { ...cannon, x: round(1 - cannon.x), angle: -cannon.angle }], cfg.cannons.length)
+            }
+          >
+            Mirror
+          </button>
+          <button
+            className="rcc-btn rcc-icon"
+            title="Delete cannon"
+            disabled={cfg.cannons.length <= 1}
+            onClick={() => setCannons(cfg.cannons.filter((_, j) => j !== i), Math.max(0, i - 1))}
+          >
+            🗑
+          </button>
+        </div>
+        {cannon &&
+          CANNON_FIELDS.map((f) => (
+            <Field
+              key={f.key}
+              label={f.label} min={f.min} max={f.max} step={f.step}
+              value={cannon[f.key]}
+              changed={!baseCannon || baseCannon[f.key] !== cannon[f.key]}
+              onChange={(v) => update({ cannons: cfg.cannons.map((c, j) => (j === i ? { ...c, [f.key]: v } : c)) })}
+              onCommit={commit}
+            />
+          ))}
+        <span className="rcc-note">Drag the handles on the page. Shift snaps.</span>
+      </div>
+
+      <div className="rcc-section">
+        <span className="rcc-label">Pieces</span>
+        {NUM_FIELDS.slice(0, 3).map((f) => (
+          <Field key={f.key} label={f.label} min={f.min} max={f.max} step={f.step} value={cfg[f.key]} changed={cfg[f.key] !== base[f.key]} onChange={(v) => update({ [f.key]: v })} onCommit={commit} />
+        ))}
+        <Field
+          label="Size min"
+          min={1}
+          max={80}
+          step={1}
+          value={cfg.size[0]}
+          changed={cfg.size[0] !== base.size[0]}
+          onChange={(v) => update({ size: [v, Math.max(v, cfg.size[1])] })}
+          onCommit={commit}
+        />
+        <Field
+          label="Size max"
+          min={1}
+          max={80}
+          step={1}
+          value={cfg.size[1]}
+          changed={cfg.size[1] !== base.size[1]}
+          onChange={(v) => update({ size: [Math.min(v, cfg.size[0]), v] })}
+          onCommit={commit}
+        />
+      </div>
+
+      <div className="rcc-section">
+        <span className="rcc-label">Physics</span>
+        {NUM_FIELDS.slice(3).map((f) => (
+          <Field key={f.key} label={f.label} min={f.min} max={f.max} step={f.step} value={cfg[f.key]} changed={cfg[f.key] !== base[f.key]} onChange={(v) => update({ [f.key]: v })} onCommit={commit} />
+        ))}
+      </div>
+
+      <div className="rcc-section">
+        <div className="rcc-row">
+          <button className="rcc-btn rcc-primary rcc-grow" onClick={onFire}>
+            Fire (F)
+          </button>
+          <button className="rcc-btn" onClick={() => engine().clear()}>
+            Clear
+          </button>
+          <button className="rcc-btn" onClick={copy}>
+            {copied === 'ok' ? 'Copied!' : 'Copy config'}
+          </button>
+        </div>
+        <div className="rcc-row">
+          <label className="rcc-toggle rcc-grow">
+            <input type="checkbox" checked={autoFire} onChange={(e) => setAutoFire(e.target.checked)} />
+            Fire after each change
+          </label>
+          {override && (
+            <>
+              <span className="rcc-badge">edited</span>
+              <button className="rcc-btn" title="Back to the config in code" onClick={() => saveOverride(name, undefined)}>
+                Reset
+              </button>
+            </>
+          )}
+        </div>
+        {copied && copied !== 'ok' && <textarea className="rcc-copy-fallback" readOnly value={copied} onFocus={(e) => e.target.select()} />}
+        {override && (
+          <span className="rcc-note">Edits live in this browser only. Copy the config into your code to keep them.</span>
+        )}
+      </div>
+    </>
+  )
+}

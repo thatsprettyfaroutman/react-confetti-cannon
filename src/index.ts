@@ -1,0 +1,30 @@
+import { engine } from './core/registry'
+import type { EngineOptions } from './core/engine'
+import type { ConfettiConfig, FireOptions } from './core/types'
+
+export { useConfetti, type UseConfettiOptions } from './react/useConfetti'
+export { rect, circle, streamer, path, svg, image, emoji } from './core/shapes'
+export { DEFAULT_COLORS } from './core/defaults'
+export { mergeConfig } from './core/registry'
+export type { ConfettiStats, EngineOptions } from './core/engine'
+export type * from './core/types'
+
+/** Fire confetti from anywhere (no React needed). Resolves when the last piece is gone. */
+export const fire = (config?: ConfettiConfig, options?: FireOptions) => engine().fire(config, options)
+
+/** Bake sprites (and load images) ahead of time. */
+export const preload = (config?: ConfettiConfig) => engine().preload(config)
+
+/** Remove all confetti immediately. */
+export const clear = () => engine().clear()
+
+/** Live numbers for debugging / perf HUDs. */
+export const stats = () => engine().stats()
+
+/** Global canvas settings: `zIndex`, `maxParticles`, `maxDpr`. */
+export const configure = (options: Partial<EngineOptions>) => {
+  Object.assign(engine().options, options)
+}
+
+/** Identity helper so configs get type checking when defined outside a component. */
+export const defineConfetti = (config: ConfettiConfig) => config

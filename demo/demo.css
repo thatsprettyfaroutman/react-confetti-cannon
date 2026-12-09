@@ -1,0 +1,56 @@
+:root {
+  --bg: #0b1438;
+  --card: #131d4a;
+  --line: rgba(255, 255, 255, 0.1);
+  --text: #eef0fb;
+  --dim: rgba(238, 240, 251, 0.6);
+  --accent: #ffd43b;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: radial-gradient(ellipse at 50% 0%, #1b2a6b 0%, var(--bg) 60%);
+  color: var(--text);
+  font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+#root { min-height: 100%; display: grid; place-items: center; padding: 32px 16px 96px; }
+
+.page { width: min(560px, 100%); display: flex; flex-direction: column; gap: 24px; }
+.page > header { display: flex; flex-direction: column; gap: 6px; }
+h1 { margin: 0; font-size: 28px; letter-spacing: -0.02em; }
+.lead { margin: 0; color: var(--dim); }
+kbd { padding: 1px 5px; font: 12px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 4px; background: rgba(255,255,255,0.06); }
+
+.presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+.preset {
+  display: flex; flex-direction: column; gap: 2px; align-items: flex-start;
+  padding: 12px 14px; text-align: left; font: inherit; color: inherit;
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px; cursor: pointer;
+  transition: transform 0.1s, border-color 0.1s;
+}
+.preset:hover { border-color: rgba(255,255,255,0.3); }
+.preset:active { transform: scale(0.98); }
+.preset strong { font-size: 15px; }
+.preset span { font-size: 12px; color: var(--dim); }
+
+.card {
+  display: flex; flex-direction: column; align-items: center; gap: 14px;
+  padding: 28px; text-align: center;
+  background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+}
+.card p { margin: 0; color: var(--dim); }
+.cta {
+  padding: 12px 22px; font: 600 15px/1 inherit; font-family: inherit;
+  color: #1b1400; background: var(--accent); border: 0; border-radius: 999px; cursor: pointer;
+}
+.cta:active { transform: scale(0.97); }
+
+.hud {
+  position: fixed; left: 60px; bottom: 12px;
+  display: flex; gap: 14px; padding: 7px 12px;
+  font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums;
+  color: var(--dim); background: rgba(10, 14, 36, 0.85); border: 1px solid var(--line); border-radius: 8px;
+}
+.hud b { color: var(--text); font-weight: 500; }
+.hud .on { color: #6ee7a8; }

@@ -1,51 +1,54 @@
 {
   "name": "react-confetti-cannon",
-  "version": "0.10.1",
-  "private": false,
-  "main": "./dist/bundle.js",
-  "types": "./src/index.tsx",
-  "devDependencies": {
-    "@types/ramda": "^0.27.36",
-    "@types/react": "^17.0.1",
-    "@types/react-dom": "^17.0.0",
-    "@types/styled-components": "^5.1.4",
-    "rollup": "^2.38.5",
-    "rollup-plugin-typescript": "^1.0.1",
-    "rollup-watch": "^4.3.1",
-    "tslib": "^2.1.0",
-    "typescript": "^4.1.3",
-    "typings": "^2.1.1"
-  },
-  "peerDependencies": {
-    "ramda": ">=0.27",
-    "react": ">=17.0",
-    "react-dom": ">=17.0",
-    "styled-components": ">=5.2"
+  "version": "1.0.0-alpha.0",
+  "description": "Fast, zero-dependency confetti cannons for React with a visual edit mode and custom shapes.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./editor": {
+      "types": "./dist/editor.d.ts",
+      "import": "./dist/editor.js"
+    }
   },
   "scripts": {
-    "build": "rollup -c",
-    "watch": "rollup -cw"
+    "dev": "vite demo --port 5181",
+    "build": "tsup",
+    "build:demo": "vite build demo",
+    "typecheck": "tsc --noEmit"
   },
-  "eslintConfig": {
-    "extends": [
-      "react-app",
-      "react-app/jest"
-    ]
+  "peerDependencies": {
+    "react": ">=18"
   },
-  "browserslist": {
-    "production": [
-      ">0.2%",
-      "not dead",
-      "not op_mini all"
-    ],
-    "development": [
-      "last 1 chrome version",
-      "last 1 firefox version",
-      "last 1 safari version"
-    ]
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "tsup": "^8.0.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.0.0"
   },
-  "dependencies": {
-    "ramda": "^0.27.1"
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/thatsprettyfaroutman/react-confetti-cannon"
   },
-  "license": "MIT"
+  "keywords": [
+    "confetti",
+    "react",
+    "canvas",
+    "celebration",
+    "animation"
+  ]
 }
