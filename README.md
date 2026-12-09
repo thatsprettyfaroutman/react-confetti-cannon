@@ -113,6 +113,22 @@ Motion and rotation share the screen plane, so a feather always banks into its s
 
 The shaft runs from the tip to the quill end, which is found as the lowest point of the drawn shape; override with `base: [x, y]` (0–1 of the shape box).
 
+### Depth: behind a card, then in front
+
+Add a `<ConfettiLayer>` right before the element, give that element `position: relative` (so it paints over the layer), and send pieces to the layer while they rise:
+
+```tsx
+<ConfettiLayer name="behind" />
+<section ref={cardRef} style={{ position: 'relative' }}>…</section>
+
+useConfetti(
+  { cannons: [{ x: 0.5, y: 0.3, angle: 0, spread: 36, power: 3.8 }], layer: { rise: 'behind', fall: 'front' } },
+  { anchor: cardRef },
+)
+```
+
+Pieces start on `behind`, hidden by the card, and move to the top canvas (`'front'`) once they top out and start falling. The switch is one-way. `layer: 'behind'` keeps everything behind.
+
 ## Edit mode
 
 Give a cannon a name and mount the editor (development only):

@@ -38,6 +38,17 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a)
 const sign = () => (Math.random() < 0.5 ? -1 : 1)
 const SYMMETRIC: FeatherMeta = { cx: 0, cy: -0.05, suu: 0.03, svv: 0.05, bx: 0, by: 0.45, tx: 0, ty: -0.45 }
 
+/** A canvas pieces can be drawn on: the default top canvas (id 0) or a <ConfettiLayer>. */
+interface Target {
+  id: number
+  canvas: HTMLCanvasElement
+  ctx: CanvasRenderingContext2D
+  /** Canvas position in the viewport (layers can sit inside transformed parents). */
+  ox: number
+  oy: number
+  alpha: number
+}
+
 interface Group {
   alive: number
   emitting: number
@@ -60,6 +71,9 @@ interface Job {
   vh: number
   pool: PoolShape[]
   totalWeight: number
+  /** Layer target ids: where pieces start, and where they move once falling (-1 = stay). */
+  rise: number
+  fall: number
 }
 
 interface Stream {
@@ -74,7 +88,10 @@ export class Engine {
   options: EngineOptions = { zIndex: 2147483000, maxParticles: 5000, maxDpr: 2 }
 
   private canvas?: HTMLCanvasElement
-  private ctx?: CanvasRenderingContext2D
+  private front?: Target
+  private layers = new Map<string, Target>()
+  private targets: (Target | undefined)[] = []
+  private nextLayerId = 1
   private atlas?: Atlas
   private pool = new P.Pool()
   private streams: Stream[] = []
@@ -198,6 +215,26 @@ export class Engine {
     return out
   }
 
+  /**
+   * Register a named canvas (see <ConfettiLayer>). Pieces fired with
+   * `layer: 'name'` or `layer: { rise: 'name', fall: 'front' }` draw on it.
+   */
+  registerLayer(name: string, canvas: HTMLCanvasElement) {
+    const t: Target = { id: this.nextLayerId++, canvas, ctx: canvas.getContext('2d')!, ox: 0, oy: 0, alpha: 1 }
+    this.layers.set(name, t)
+    this.targets[t.id] = t
+    canvas.width = 0
+    canvas.height = 0
+    if (this.raf) {
+      canvas.style.display = 'block'
+      this.needsResize = true
+    } else canvas.style.display = 'none'
+    return () => {
+      if (this.layers.get(name) === t) this.layers.delete(name)
+      this.targets[t.id] = undefined
+    }
+  }
+
   // ---------------------------------------------------------------------------
 
   private mount() {
@@ -215,7 +252,8 @@ export class Engine {
       display: 'none',
     })
     document.body.appendChild(c)
-    this.ctx = c.getContext('2d')!
+    this.front = { id: 0, canvas: c, ctx: c.getContext('2d')!, ox: 0, oy: 0, alpha: 1 }
+    this.targets[0] = this.front
   }
 
   private updateDpr() {
@@ -230,7 +268,21 @@ export class Engine {
     this.h = r.height
     c.width = Math.round(r.width * this.dpr)
     c.height = Math.round(r.height * this.dpr)
+    for (const t of this.layers.values()) this.fitLayer(t, true)
     this.needsResize = false
+  }
+
+  /** Track a layer canvas's position (and size, when it changes). */
+  private fitLayer(t: Target, force = false) {
+    const r = t.canvas.getBoundingClientRect()
+    t.ox = r.left
+    t.oy = r.top
+    const w = Math.round(r.width * this.dpr)
+    const h = Math.round(r.height * this.dpr)
+    if (force || t.canvas.width !== w || t.canvas.height !== h) {
+      t.canvas.width = w
+      t.canvas.height = h
+    }
   }
 
   private onResize = () => {
@@ -240,6 +292,7 @@ export class Engine {
   private start() {
     if (this.raf) return
     this.canvas!.style.display = 'block'
+    for (const t of this.layers.values()) t.canvas.style.display = 'block'
     this.needsResize = true
     window.addEventListener('resize', this.onResize)
     this.last = performance.now()
@@ -251,9 +304,9 @@ export class Engine {
     if (this.raf) cancelAnimationFrame(this.raf)
     this.raf = 0
     window.removeEventListener('resize', this.onResize)
-    const c = this.canvas
-    if (c) {
-      // Release the backing store while idle.
+    // Release the backing stores while idle.
+    for (const c of [this.canvas, ...[...this.layers.values()].map((t) => t.canvas)]) {
+      if (!c) continue
       c.width = 0
       c.height = 0
       c.style.display = 'none'
@@ -271,7 +324,12 @@ export class Engine {
       totalWeight += shape.weight
       return { weight: shape.weight, sprites, feather: motion === 'feather', scale: shape.scale }
     })
-    return { group: this.nextGroup++, cfg, anchor, vh: window.innerHeight, pool, totalWeight }
+    const idOf = (name: string) => (name === 'front' ? 0 : (this.layers.get(name)?.id ?? 0))
+    const l = cfg.layer
+    const rise = typeof l === 'string' ? idOf(l) : l ? idOf(l.rise) : 0
+    let fall = typeof l === 'object' && l ? idOf(l.fall) : -1
+    if (fall === rise) fall = -1
+    return { group: this.nextGroup++, cfg, anchor, vh: window.innerHeight, pool, totalWeight, rise, fall }
   }
 
   /** Viewport position of each cannon right now (anchors can move/scroll). */
@@ -313,6 +371,8 @@ export class Engine {
     d[b + P.LIFE] = cfg.lifetime * rand(0.85, 1)
     d[b + P.SPRITE] = sprite
     d[b + P.GROUP] = job.group
+    d[b + P.LAYER] = job.rise
+    d[b + P.LNEXT] = job.fall
     d[b + P.GRAV] = cfg.gravity * vh
 
     if (shape.feather) {
@@ -385,7 +445,6 @@ export class Engine {
   private stepAndDraw(dt: number) {
     const pool = this.pool
     const d = pool.d
-    const ctx = this.ctx!
     const atlas = this.atlas!.canvas
     const sprites = this.atlas!.sprites
     const dpr = this.dpr
@@ -393,10 +452,14 @@ export class Engine {
     const h = this.h
     const m = this.m
 
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.globalAlpha = 1
-    ctx.clearRect(0, 0, this.canvas!.width, this.canvas!.height)
-    let alpha = 1
+    const front = this.front!
+    const targets = this.targets
+    for (const t of [front, ...this.layers.values()]) {
+      if (t !== front) this.fitLayer(t)
+      t.ctx.setTransform(1, 0, 0, 1, 0, 0)
+      t.ctx.globalAlpha = t.alpha = 1
+      t.ctx.clearRect(0, 0, t.canvas.width, t.canvas.height)
+    }
 
     // Update and compact in one pass. Compacting (instead of swap-remove)
     // keeps draw order stable, so pieces never pop in front of each other.
@@ -409,6 +472,11 @@ export class Engine {
       if (feather) stepFeather(d, b, dt, age)
       else stepTumble(d, b, dt)
       d[b + P.AGE] = age + dt
+      // Behind → front once the piece tops out and starts falling (one way).
+      if (d[b + P.LNEXT] >= 0 && d[b + P.VY] >= 0) {
+        d[b + P.LAYER] = d[b + P.LNEXT]
+        d[b + P.LNEXT] = -1
+      }
 
       const x = d[b + P.X]
       const y = d[b + P.Y]
@@ -430,15 +498,19 @@ export class Engine {
       // Off-screen (e.g. still rising above the top): simulate, don't draw.
       if (y < -size || y > h + size || x < -size || x > w + size) continue
 
+      const t = targets[d[o + P.LAYER]] ?? front
+      const ctx = t.ctx
+      const ox = t.ox * dpr
+      const oy = t.oy * dpr
       const a = age > life - FADE ? Math.max(0, (life - age) / FADE) : 1
-      if (a !== alpha) ctx.globalAlpha = alpha = a
+      if (a !== t.alpha) ctx.globalAlpha = t.alpha = a
 
       const sp = sprites[d[o + P.SPRITE]]
       const cells = sp.cells
       let k: number
       if (feather) {
         featherTransform(d, o, sp.uw * size, sp.uh * size, d[o + P.AGE], dpr, m)
-        ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5])
+        ctx.setTransform(m[0], m[1], m[2], m[3], m[4] - ox, m[5] - oy)
         k = m[6] * 2
       } else {
         const fs = Math.cos(d[o + P.FLIP])
@@ -447,7 +519,7 @@ export class Engine {
         const s = Math.sin(r)
         const sx = fs * sp.uw * size * dpr
         const sy = sp.uh * size * dpr
-        ctx.setTransform(c * sx, s * sx, -s * sy, c * sy, x * dpr, y * dpr)
+        ctx.setTransform(c * sx, s * sx, -s * sy, c * sy, x * dpr - ox, y * dpr - oy)
         k = fs >= 0 ? 0 : 2
       }
       ctx.drawImage(atlas, cells[k], cells[k + 1], sp.sw, sp.sh, -0.5, -0.5, 1, 1)

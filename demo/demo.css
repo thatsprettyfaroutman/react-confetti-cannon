@@ -42,11 +42,13 @@ kbd { padding: 1px 5px; font: 12px ui-monospace, monospace; border: 1px solid va
 .ghost:hover { color: var(--text); border-color: rgba(255, 255, 255, 0.3); }
 
 .card {
+  position: relative; /* paints above the "behind" confetti layer */
   display: flex; flex-direction: column; align-items: center; gap: 14px;
   padding: 28px; text-align: center;
   background: var(--card); border: 1px solid var(--line); border-radius: 16px;
 }
 .card p { margin: 0; color: var(--dim); }
+.hero { padding: 40px 28px; background: linear-gradient(160deg, #1d2a66, #131d4a); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35); }
 .cta {
   padding: 12px 22px; font: 600 15px/1 inherit; font-family: inherit;
   color: #1b1400; background: var(--accent); border: 0; border-radius: 999px; cursor: pointer;

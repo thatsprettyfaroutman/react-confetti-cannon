@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { PHYSICS_LABELS, physics, stats, styles, useConfetti, type Cannon, type ConfettiConfig, type ConfettiStats, type PhysicsName } from '../src'
+import { ConfettiLayer, PHYSICS_LABELS, physics, stats, styles, useConfetti, type Cannon, type ConfettiConfig, type ConfettiStats, type PhysicsName } from '../src'
 import { ConfettiEditor } from '../src/editor'
 import { brandStyle } from './feathers'
 
@@ -21,6 +21,12 @@ const STRESS: Cannon[] = [
   { x: 0.75, y: 1, angle: -8, spread: 60, power: 4.4 },
 ]
 const POP: Cannon[] = [{ x: 0.5, y: 0.5, angle: 0, spread: 360, power: 1.1 }]
+// Hidden behind the hero card, aimed up past its top edge.
+const BEHIND: Cannon[] = [
+  { x: 0.22, y: 0.3, angle: -14, spread: 30, power: 3.4 },
+  { x: 0.5, y: 0.25, angle: 0, spread: 36, power: 3.8 },
+  { x: 0.78, y: 0.3, angle: 14, spread: 30, power: 3.4 },
+]
 
 /** useState persisted in localStorage, so reloads keep your picks. */
 function useStored<T extends string>(key: string, initial: T, valid: (v: string) => boolean) {
@@ -33,6 +39,7 @@ function useStored<T extends string>(key: string, initial: T, valid: (v: string)
 
 export function App() {
   const buttonRef = useRef<HTMLButtonElement>(null)
+  const heroRef = useRef<HTMLElement>(null)
   const [styleKey, setStyleKey] = useStored<string>('style', 'confetti', (v) => v in STYLES)
   const [physicsKey, setPhysicsKey] = useStored<PhysicsName>('physics', 'paper', (v) => v in physics)
   const style = STYLES[styleKey].config
@@ -40,6 +47,10 @@ export function App() {
 
   const main = useConfetti({ ...style, ...phys, cannons: CORNERS }, { name: 'main' })
   const pop = useConfetti({ ...style, ...phys, cannons: POP, burst: 60, stream: 0 }, { name: 'button pop', anchor: buttonRef })
+  const hero = useConfetti(
+    { ...style, ...phys, cannons: BEHIND, layer: { rise: 'behind', fall: 'front' } },
+    { name: 'behind the card', anchor: heroRef },
+  )
   const stress = useConfetti({ ...style, ...phys, cannons: STRESS, burst: 1500, stream: 0 }, { name: 'stress' })
 
   return (
@@ -81,6 +92,15 @@ export function App() {
               Stress ×3000
             </button>
           </div>
+        </section>
+
+        <ConfettiLayer name="behind" />
+        <section ref={heroRef} className="card hero">
+          <strong>Behind the card</strong>
+          <p>These cannons sit behind this card: pieces rise behind it, then fall in front.</p>
+          <button className="cta" onClick={() => hero.fire()}>
+            Celebrate
+          </button>
         </section>
 
         <section className="card">

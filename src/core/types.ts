@@ -85,6 +85,13 @@ export interface ConfettiConfig {
   /** Override every shape's motion (e.g. try feathers with paper physics). */
   motion?: Motion
   /**
+   * Draw on a `<ConfettiLayer name="…" />` instead of the top canvas.
+   * - `'behind'`: every piece on the layer named "behind"
+   * - `{ rise: 'behind', fall: 'front' }`: behind while flying up, in front once
+   *   falling ('front' is the default top canvas)
+   */
+  layer?: string | { rise: string; fall: string }
+  /**
    * What to do when the user prefers reduced motion.
    * - `reduce` (default): a quarter of the pieces, no stream
    * - `skip`: nothing
@@ -93,9 +100,10 @@ export interface ConfettiConfig {
   reducedMotion?: 'reduce' | 'skip' | 'ignore'
 }
 
-export type ResolvedConfig = Required<Omit<ConfettiConfig, 'feather' | 'motion'>> & {
+export type ResolvedConfig = Required<Omit<ConfettiConfig, 'feather' | 'motion' | 'layer'>> & {
   feather: Required<FeatherConfig>
   motion?: Motion
+  layer?: ConfettiConfig['layer']
 }
 
 /** Something cannons can be positioned relative to. */

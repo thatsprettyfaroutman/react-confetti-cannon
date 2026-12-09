@@ -18,6 +18,8 @@ export const SPRITE = f++
 export const GROUP = f++
 export const MODE = f++ // 0 = tumble, 1 = feather
 export const GRAV = f++ // px/s²
+export const LAYER = f++ // draw target id (0 = top canvas)
+export const LNEXT = f++ // target to move to once falling, -1 = none
 // tumble (2D + fake flip)
 export const ROT = f++
 export const VROT = f++
