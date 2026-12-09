@@ -41,7 +41,8 @@ function useStored<T extends string>(key: string, initial: T, valid: (v: string)
 export function App() {
   const buttonRef = useRef<HTMLButtonElement>(null)
   const heroRef = useRef<HTMLElement>(null)
-  const [styleKey, setStyleKey] = useStored<string>('style', 'confetti', (v) => v in STYLES)
+  // Default: the winner (SafetyWing feathers + paper physics), when the brand SVG is present.
+  const [styleKey, setStyleKey] = useStored<string>('style', brandStyle ? 'brand' : 'confetti', (v) => v in STYLES)
   const [physicsKey, setPhysicsKey] = useStored<PhysicsName>('physics', 'paper', (v) => v in physics)
   const style = STYLES[styleKey].config
   const phys = physics[physicsKey]
