@@ -45,6 +45,13 @@ const SOUNDS: Record<string, { label: string; group?: string; sound: ConfettiCon
   wings: { label: 'Wing flaps', group: 'Chickens', sound: hen('wings') },
   barnyard: { label: 'Barnyard chaos (all of them)', group: 'Chickens', sound: hen(...HENS, 'chick-1', 'chick-2', 'rooster-crow', 'cockadoodledoo', 'rooster-scream', 'rooster-call', 'wings') },
 }
+// Extra choices for the editor's Style and Sound menus.
+const EDITOR_STYLES = Object.fromEntries(Object.entries(STYLES).filter(([k]) => k.startsWith('brand')).map(([, s]) => [s.label, s.config]))
+const EDITOR_SOUNDS = Object.fromEntries(
+  Object.values(SOUNDS)
+    .filter((s) => typeof s.sound === 'object')
+    .map((s) => [s.group ? `${s.group}: ${s.label}` : s.label, s.sound]),
+)
 const soundGroups = [...new Set(Object.values(SOUNDS).map((s) => s.group))]
 
 const CORNERS: Cannon[] = [
@@ -170,7 +177,7 @@ export function App() {
         </section>
       </main>
       <Hud />
-      <ConfettiEditor />
+      <ConfettiEditor styles={EDITOR_STYLES} sounds={EDITOR_SOUNDS} />
     </>
   )
 }

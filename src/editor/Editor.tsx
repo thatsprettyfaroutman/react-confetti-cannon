@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { defaults, FEATHER_DEFAULTS, resolveConfig } from '../core/defaults'
+import { DEFAULT_COLORS, defaults, FEATHER_DEFAULTS, resolveConfig } from '../core/defaults'
 import { anchorRect, type PreviewPath } from '../core/engine'
 import { engine, mergeConfig, registry, type RegistryEntry } from '../core/registry'
 import type { Cannon, ColorSpec, ConfettiConfig, FeatherConfig, Paint, ResolvedConfig } from '../core/types'
 import { PHYSICS_LABELS, physics, type PhysicsName } from '../presets/physics'
+import { styles as builtinStyles } from '../presets/styles'
 import { CSS } from './styles'
 
 /** Which physics preset the current values match, or '' for custom. */
@@ -26,13 +27,36 @@ export interface ConfettiEditorProps {
   defaultOpen?: boolean
   /** Show the small 🎉 button that opens the editor. Default true. */
   launcher?: boolean
+  /**
+   * Extra looks for the Style menu, next to the built-in presets, e.g.
+   * `{ 'Logo feathers': { shapes: [svg('/feather.svg')], colors } }`. Shapes,
+   * colours and size are taken from each.
+   */
+  styles?: Record<string, ConfettiConfig>
+  /** Extra choices for the Sound menu, e.g. `{ Cork: { src: '/sfx/cork.mp3' } }`. */
+  sounds?: Record<string, ConfettiConfig['sound']>
+}
+
+/** Style/sound choices: built-ins plus whatever the app passed in. */
+const choices = { styles: {} as Record<string, ConfettiConfig>, sounds: {} as Record<string, ConfettiConfig['sound']> }
+const allStyles = (): Record<string, ConfettiConfig> => ({ ...builtinStyles, ...choices.styles })
+
+/**
+ * Overrides are saved as JSON, but shapes are code. A picked style is stored by
+ * name (`$style`) and its shapes are looked up again here.
+ */
+type Override = ConfettiConfig & { $style?: string }
+function expand(o: Override): Override {
+  const st = o.$style ? allStyles()[o.$style] : undefined
+  const { shapes: _drop, ...rest } = o
+  return st?.shapes ? { ...rest, shapes: st.shapes } : rest
 }
 
 const PREFIX = 'react-confetti-cannon:'
 const PX_PER_POWER = 40
 
 type NumKey = 'burst' | 'stream' | 'streamDuration' | 'gravity' | 'drag' | 'flutter' | 'spin' | 'powerVariance' | 'lifetime'
-type Editable = Pick<ResolvedConfig, NumKey | 'cannons' | 'size' | 'feather' | 'motion' | 'colors' | 'colorWeights'> & Partial<Pick<ResolvedConfig, 'shapes'>>
+type Editable = Pick<ResolvedConfig, NumKey | 'cannons' | 'size' | 'feather' | 'motion' | 'colors' | 'colorWeights' | 'sound'> & Partial<Pick<ResolvedConfig, 'shapes'>>
 type FeatherKey = keyof FeatherConfig
 
 const NUM_FIELDS: { key: NumKey; label: string; min: number; max: number; step: number }[] = [
@@ -98,7 +122,7 @@ function loadOverrides() {
     const key = ls.key(i)
     if (!key?.startsWith(`${PREFIX}override:`)) continue
     try {
-      reg.overrides.set(key.slice(`${PREFIX}override:`.length), JSON.parse(ls.getItem(key)!))
+      reg.overrides.set(key.slice(`${PREFIX}override:`.length), expand(JSON.parse(ls.getItem(key)!)))
     } catch {
       /* ignore corrupt entries */
     }
@@ -106,11 +130,14 @@ function loadOverrides() {
   reg.emit()
 }
 
-function saveOverride(name: string, override: ConfettiConfig | undefined) {
-  registry().setOverride(name, override)
+function saveOverride(name: string, override: Override | undefined) {
+  registry().setOverride(name, override && expand(override))
   const ls = storage()
   if (!ls) return
-  if (override) ls.setItem(`${PREFIX}override:${name}`, JSON.stringify(override))
+  if (override) {
+    const { shapes: _code, ...json } = override // shapes come back from $style
+    ls.setItem(`${PREFIX}override:${name}`, JSON.stringify(json))
+  }
   else ls.removeItem(`${PREFIX}override:${name}`)
 }
 
@@ -137,11 +164,39 @@ const usePersisted = <T,>(key: string, initial: T, store: 'local' | 'session' = 
   return [value, set] as const
 }
 
+// --- style & sound menus ---------------------------------------------------------
+
+const shapeIds = (c: { shapes?: ConfettiConfig['shapes'] }) => (c.shapes ?? []).map((sh) => sh.id).join('|')
+
+/** Which style the shapes come from, by shape ids ('' = only in code). */
+function styleMatch(cfg: Pick<ResolvedConfig, 'shapes'>): string {
+  const ids = shapeIds(cfg)
+  return Object.entries(allStyles()).find(([, st]) => st.shapes && shapeIds(st) === ids)?.[0] ?? ''
+}
+
+const SOUND_OFF = 'off'
+const SOUND_POP = 'pop (built-in)'
+
+/** Menu key for a sound config. */
+function soundKey(sound: ConfettiConfig['sound']): string {
+  if (!sound) return SOUND_OFF
+  const src = typeof sound === 'object' ? sound.src : undefined
+  if (!src) return SOUND_POP
+  const same = (x: ConfettiConfig['sound']) => typeof x === 'object' && JSON.stringify(x.src) === JSON.stringify(src)
+  return Object.entries(choices.sounds).find(([, x]) => same(x))?.[0] ?? 'custom'
+}
+const soundFor = (key: string): ConfettiConfig['sound'] => (key === SOUND_OFF ? false : key === SOUND_POP ? true : choices.sounds[key])
+const volumeOf = (sound: ConfettiConfig['sound']) => (typeof sound === 'object' ? (sound.volume ?? 0.5) : 0.5)
+
 // --- code export --------------------------------------------------------------
 
-function toCode(cfg: Editable, code: ConfettiConfig | undefined) {
+function toCode(cfg: Editable, code: ConfettiConfig | undefined, override?: Override) {
   const d = defaults()
-  const lines = ['{', '  cannons: [']
+  const lines = ['{']
+  const style = override?.$style
+  if (style && style in builtinStyles) lines.push(`  ...styles.${style},`)
+  else if (style) lines.push(`  // style: '${style}' (shapes from your editor \`styles\`)`)
+  lines.push('  cannons: [')
   for (const c of cfg.cannons) {
     lines.push(`    { x: ${fmt(c.x)}, y: ${fmt(c.y)}, angle: ${fmt(c.angle)}, spread: ${fmt(c.spread)}, power: ${fmt(c.power)} },`)
   }
@@ -156,6 +211,8 @@ function toCode(cfg: Editable, code: ConfettiConfig | undefined) {
   if (cfg.motion) lines.push(`  motion: '${cfg.motion}',`)
   if (code?.colors || JSON.stringify(cfg.colors) !== JSON.stringify(d.colors)) lines.push(`  colors: ${JSON.stringify(cfg.colors).replace(/"/g, "'").replace(/,/g, ', ')},`)
   if (cfg.colorWeights?.length) lines.push(`  colorWeights: [${cfg.colors.map((_, j) => fmt(cfg.colorWeights![j] ?? 1)).join(', ')}],`)
+  if (override?.sound !== undefined || code?.sound !== undefined)
+    lines.push(`  sound: ${JSON.stringify(cfg.sound).replace(/"([a-z]+)":/gi, '$1: ').replace(/"/g, "'").replace(/,(?=\S)/g, ', ')},`)
   const feather = !motions.has('feather') ? [] : FEATHER_FIELDS.filter(({ key }) => cfg.feather[key] !== FEATHER_DEFAULTS[key] || code?.feather?.[key] !== undefined)
   if (feather.length) lines.push(`  feather: { ${feather.map(({ key }) => `${key}: ${fmt(cfg.feather[key])}`).join(', ')} },`)
   lines.push('}')
@@ -173,6 +230,8 @@ function toCode(cfg: Editable, code: ConfettiConfig | undefined) {
  * ```
  */
 export function ConfettiEditor(props: ConfettiEditorProps) {
+  choices.styles = props.styles ?? {}
+  choices.sounds = props.sounds ?? {}
   const [ready, setReady] = useState(false)
   useEffect(() => {
     if (!document.getElementById('rcc-editor-css')) {
@@ -225,7 +284,7 @@ function matchesHotkey(e: KeyboardEvent, hotkey: string) {
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
 
-function EditorRoot({ hotkey = 'alt+c', defaultOpen = false, launcher = true }: ConfettiEditorProps) {
+function EditorRoot({ hotkey = 'alt+c', defaultOpen = false, launcher = true }: Omit<ConfettiEditorProps, 'styles' | 'sounds'>) {
   const reg = registry()
   useSyncExternalStore(reg.subscribe, reg.getVersion, reg.getVersion)
   const [open, setOpen] = usePersisted('open', defaultOpen, 'session')
@@ -289,7 +348,7 @@ function useEditable(name: string, entry: RegistryEntry) {
   const override = reg.overrides.get(name)
   const base = resolveConfig(code)
   const cfg = resolveConfig(code, override)
-  const update = (patch: Partial<Editable>) => saveOverride(name, { ...override, ...patch })
+  const update = (patch: Partial<Editable> & { $style?: string }) => saveOverride(name, { ...override, ...patch })
   return { code, base, cfg, override, update }
 }
 
@@ -735,7 +794,7 @@ function EntryControls({
       : 'viewport'
 
   const copy = async () => {
-    const text = toCode(cfg, code)
+    const text = toCode(cfg, code, override as Override | undefined)
     try {
       await navigator.clipboard.writeText(text)
       setCopied('ok')
@@ -823,6 +882,63 @@ function EntryControls({
             ))}
           </select>
         </div>
+        <div className="rcc-row" title="Look: shapes, colours and size (built-in presets plus any passed to the editor)">
+          <span className="rcc-note rcc-grow">Style</span>
+          <select
+            className="rcc-select"
+            value={(override as Override | undefined)?.$style ?? ''}
+            onChange={(e) => {
+              const key = e.target.value
+              const st = allStyles()[key]
+              if (!key || !st) update({ $style: undefined, shapes: undefined, colors: undefined, colorWeights: undefined, size: undefined })
+              else update({ $style: key, shapes: st.shapes, colors: st.colors ?? DEFAULT_COLORS, colorWeights: undefined, size: st.size ?? defaults().size })
+              if (autoFire) onFire()
+            }}
+          >
+            <option value="">{styleMatch(base) ? `Code (${styleMatch(base)})` : 'From code'}</option>
+            {Object.keys(allStyles()).map((k) => (
+              <option key={k} value={k}>
+                {k}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="rcc-row" title="Sound on fire (built-in synth, off, or sounds passed to the editor)">
+          <span className="rcc-note rcc-grow">Sound</span>
+          <select
+            className="rcc-select"
+            value={override?.sound !== undefined ? soundKey(override.sound) : ''}
+            onChange={(e) => {
+              const key = e.target.value
+              update({ sound: key ? soundFor(key) : undefined })
+              if (autoFire) onFire()
+            }}
+          >
+            <option value="">Code ({soundKey(base.sound)})</option>
+            {[SOUND_OFF, SOUND_POP, ...Object.keys(choices.sounds)].map((k) => (
+              <option key={k} value={k}>
+                {k}
+              </option>
+            ))}
+            {soundKey(cfg.sound) === 'custom' && (
+              <option value="custom" disabled>
+                custom
+              </option>
+            )}
+          </select>
+        </div>
+        {!!cfg.sound && (
+          <Field
+            label="Volume"
+            min={0}
+            max={1}
+            step={0.05}
+            value={volumeOf(cfg.sound)}
+            changed={volumeOf(cfg.sound) !== volumeOf(base.sound)}
+            onChange={(v) => update({ sound: { ...(typeof cfg.sound === 'object' ? cfg.sound : {}), volume: v } })}
+            onCommit={commit}
+          />
+        )}
         {NUM_FIELDS.slice(0, 3).map((f) => (
           <Field key={f.key} label={f.label} min={f.min} max={f.max} step={f.step} value={cfg[f.key]} changed={cfg[f.key] !== base[f.key]} onChange={(v) => update({ [f.key]: v })} onCommit={commit} />
         ))}

@@ -46,7 +46,7 @@ function Celebrate() {
         </button>
       </section>
       {/* ?confetti in the URL (or confetti.edit() in the console) opens the editor. */}
-      <ConfettiDevTools />
+      <ConfettiDevTools styles={brandStyle && { 'SafetyWing feathers': brandStyle }} sounds={{ 'Champagne cork': CORK, 'Hen call': HEN }} />
     </main>
   )
 }
