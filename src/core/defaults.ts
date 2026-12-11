@@ -24,6 +24,7 @@ export const defaults = (): ResolvedConfig => ({
   lifetime: 10,
   delay: 0,
   reducedMotion: 'reduce',
+  sound: false,
   feather: { ...FEATHER_DEFAULTS },
 })
 

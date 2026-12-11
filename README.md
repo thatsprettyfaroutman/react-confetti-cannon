@@ -179,9 +179,22 @@ emoji('🎉')
 
 Shape options: `weight` (spawn probability), `scale`, `colors`, `motion: 'tumble' | 'feather'`, `base` (feathers).
 
+### Sound
+
+Off by default. `sound: true` plays a synthesised party popper (crack, thump, air, paper crackle; no audio files), panned by where each cannon sits on screen, with a paper hiss while a `stream` sprays. Every shot is a little different.
+
+```ts
+useConfetti({ sound: true })
+useConfetti({ sound: { volume: 0.3 } })
+useConfetti({ sound: { src: ['/sfx/pop-1.mp3', '/sfx/pop-2.mp3'] } }) // your own samples, one picked per cannon
+configure({ volume: 0 }) // global mute (e.g. a site-wide sound toggle)
+```
+
+Browsers only allow audio after the user has interacted with the page, so a fire from a click plays sound and an auto-fire on page load stays silent. Custom samples are fetched and decoded on `preload` (the hook does that on idle).
+
 ## Other exports
 
-`preload(config)` bakes sprites ahead of time (the hook does this automatically when the browser is idle). `clear()` removes everything. `stats()` returns live piece count, fps and frame time. `configure({ zIndex, maxParticles, maxDpr })` sets global options.
+`preload(config)` bakes sprites ahead of time (the hook does this automatically when the browser is idle). `clear()` removes everything. `stats()` returns live piece count, fps and frame time. `configure({ zIndex, maxParticles, maxDpr, volume })` sets global options.
 
 ## Develop
 
@@ -190,4 +203,5 @@ pnpm dev      # demo + editor at http://localhost:5181
 pnpm build
 pnpm sim      # headless feather flight metrics (node)
 pnpm strobe   # stroboscopic PNG of simulated feathers, e.g. pnpm strobe 'panels=swing=2;swing=5'
+pnpm sound    # render the synthesised sounds to /tmp/rcc-sound/*.wav + spectrogram.png
 ```

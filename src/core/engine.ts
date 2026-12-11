@@ -2,6 +2,7 @@ import { Atlas } from './atlas'
 import { resolveConfig } from './defaults'
 import { featherTransform, initFeather, stepFeather, type FeatherMeta } from './feather'
 import * as P from './pool'
+import { Sound } from './sound'
 import type { Anchor, Cannon, ConfettiConfig, FireOptions, ResolvedConfig } from './types'
 
 export interface EngineOptions {
@@ -11,6 +12,8 @@ export interface EngineOptions {
   maxParticles: number
   /** Device pixel ratio cap (3× phones render at 2× by default). */
   maxDpr: number
+  /** Master volume for `sound` configs, 0–1 (0 mutes everything). Default 1. */
+  volume: number
 }
 
 export interface ConfettiStats {
@@ -85,7 +88,7 @@ interface Stream {
 }
 
 export class Engine {
-  options: EngineOptions = { zIndex: 2147483000, maxParticles: 5000, maxDpr: 2 }
+  options: EngineOptions = { zIndex: 2147483000, maxParticles: 5000, maxDpr: 2, volume: 1 }
 
   private canvas?: HTMLCanvasElement
   private front?: Target
@@ -107,6 +110,7 @@ export class Engine {
   private fps = 0
   private reducedMotion?: MediaQueryList
   private m = new Float32Array(7)
+  private sound = new Sound()
 
   /** Fire confetti. Resolves when the last piece of this fire is gone. */
   async fire(config?: ConfettiConfig, opts: FireOptions = {}): Promise<void> {
@@ -119,8 +123,10 @@ export class Engine {
       cfg.burst = Math.ceil(cfg.burst / 4)
       cfg.stream = 0
     }
+    // Synchronously, while we're still inside the click: autoplay rules.
+    if (cfg.sound && this.options.volume > 0) this.sound.unlock()
 
-    await Promise.all(cfg.shapes.map((s) => s.load?.()))
+    await Promise.all([...cfg.shapes.map((s) => s.load?.()), this.sound.load(cfg.sound)])
     if (cfg.delay > 0) await new Promise((r) => setTimeout(r, cfg.delay * 1000))
 
     this.mount()
@@ -136,6 +142,10 @@ export class Engine {
       if (cfg.stream > 0) {
         this.streams.push({ job, rate: cfg.stream / Math.max(0.001, cfg.streamDuration), left: cfg.stream, carry: 0 })
       }
+      if (cfg.sound) {
+        const pans = origins.map((o) => ((o.x / window.innerWidth) * 2 - 1) * 0.7)
+        this.sound.play(cfg.sound, { pans, burst: cfg.burst, stream: cfg.stream, streamDuration: cfg.streamDuration, master: this.options.volume })
+      }
       this.settle(job.group)
       this.start()
     })
@@ -145,7 +155,7 @@ export class Engine {
   async preload(config?: ConfettiConfig) {
     if (typeof window === 'undefined') return
     const cfg = resolveConfig(config)
-    await Promise.all(cfg.shapes.map((s) => s.load?.()))
+    await Promise.all([...cfg.shapes.map((s) => s.load?.()), this.sound.load(cfg.sound)])
     this.updateDpr()
     this.prepare(cfg, null)
   }

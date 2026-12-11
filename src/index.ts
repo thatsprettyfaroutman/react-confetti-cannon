@@ -24,7 +24,7 @@ export const clear = () => engine().clear()
 /** Live numbers for debugging / perf HUDs. */
 export const stats = () => engine().stats()
 
-/** Global canvas settings: `zIndex`, `maxParticles`, `maxDpr`. */
+/** Global settings: `zIndex`, `maxParticles`, `maxDpr`, `volume` (master, 0 = mute). */
 export const configure = (options: Partial<EngineOptions>) => {
   Object.assign(engine().options, options)
 }

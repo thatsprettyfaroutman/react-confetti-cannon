@@ -44,7 +44,8 @@ export function App() {
   // Default: the winner (SafetyWing feathers + paper physics), when the brand SVG is present.
   const [styleKey, setStyleKey] = useStored<string>('style', brandStyle ? 'brand' : 'confetti', (v) => v in STYLES)
   const [physicsKey, setPhysicsKey] = useStored<PhysicsName>('physics', 'paper', (v) => v in physics)
-  const style = STYLES[styleKey].config
+  const [soundKey, setSoundKey] = useStored<'on' | 'off'>('sound', 'on', (v) => v === 'on' || v === 'off')
+  const style = { ...STYLES[styleKey].config, sound: soundKey === 'on' }
   const phys = physics[physicsKey]
 
   const main = useConfetti({ ...style, ...phys, cannons: CORNERS }, { name: 'main' })
@@ -92,6 +93,9 @@ export function App() {
             </button>
             <button className="ghost" title="3000 pieces at once" onClick={() => stress.fire()}>
               Stress ×3000
+            </button>
+            <button className="ghost" title="Synthesised party-popper sound" onClick={() => setSoundKey(soundKey === 'on' ? 'off' : 'on')}>
+              {soundKey === 'on' ? '🔊 Sound' : '🔇 Muted'}
             </button>
           </div>
         </section>
