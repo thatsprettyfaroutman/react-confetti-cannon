@@ -15,6 +15,8 @@ const STYLES: Record<string, { label: string; config: ConfettiConfig }> = {
 
 // CC0 samples from Freesound & co (demo/public/sfx/CREDITS.md), vs the built-in synth.
 const sfx = (...names: string[]) => ({ src: names.map((n) => `${import.meta.env.BASE_URL}sfx/${n}.mp3`) })
+const hen = (...names: string[]) => sfx(...names.map((n) => `chickens/${n}`))
+const HENS = ['bawk-1', 'bawk-2', 'bawk-3', 'chatty-1', 'chatty-2', 'chatty-3', 'hen', 'hen-call-1', 'hen-call-2', 'hen-call-3', 'bwack', 'cluck', 'squawk-1', 'squawk-2', 'squawk-3', 'cartoon-squawk', 'cackle-1', 'cackle-2', 'alarm', 'angry']
 const SOUNDS: Record<string, { label: string; group?: string; sound: ConfettiConfig['sound'] }> = {
   synth: { label: 'Synth popper (built-in)', sound: true },
   off: { label: 'Off', sound: false },
@@ -25,12 +27,21 @@ const SOUNDS: Record<string, { label: string; group?: string; sound: ConfettiCon
   pop: { label: 'Pop', group: 'Pops', sound: sfx('pop') },
   plop: { label: 'Plop', group: 'Pops', sound: sfx('plop') },
   pops: { label: 'Mixed pops', group: 'Pops', sound: sfx('party-popper', 'balloon-pop', 'cork', 'plop') },
-  'chicken-cluck': { label: 'Cluck', group: 'Chickens', sound: sfx('chicken-cluck') },
-  'chicken-alarm': { label: 'Alarm call', group: 'Chickens', sound: sfx('chicken-alarm') },
-  'chicken-squawk': { label: 'Cartoon squawk', group: 'Chickens', sound: sfx('chicken-squawk') },
-  'chicken-angry': { label: 'Angry chicken', group: 'Chickens', sound: sfx('chicken-angry') },
-  rooster: { label: 'Rooster', group: 'Chickens', sound: sfx('rooster') },
-  chickens: { label: 'Flock (mixed)', group: 'Chickens', sound: sfx('chicken-cluck', 'chicken-alarm', 'chicken-squawk', 'chicken-angry') },
+  hens: { label: '🐔 Any hen (random each fire)', group: 'Chickens', sound: hen(...HENS) },
+  bawk: { label: 'Bawk', group: 'Chickens', sound: hen('bawk-1', 'bawk-2', 'bawk-3') },
+  chatty: { label: 'Chatty hen', group: 'Chickens', sound: hen('chatty-1', 'chatty-2', 'chatty-3') },
+  'hen-call': { label: 'Hen call', group: 'Chickens', sound: hen('hen', 'hen-call-1', 'hen-call-2', 'hen-call-3') },
+  bwack: { label: 'Bwack!', group: 'Chickens', sound: hen('bwack') },
+  cluck: { label: 'Cluck', group: 'Chickens', sound: hen('cluck') },
+  squawk: { label: 'Squawk', group: 'Chickens', sound: hen('squawk-1', 'squawk-2', 'squawk-3') },
+  'cartoon-squawk': { label: 'Cartoon squawk', group: 'Chickens', sound: hen('cartoon-squawk') },
+  cackle: { label: 'Cackle', group: 'Chickens', sound: hen('cackle-1', 'cackle-2') },
+  alarm: { label: 'Alarm call', group: 'Chickens', sound: hen('alarm') },
+  angry: { label: 'Angry chicken', group: 'Chickens', sound: hen('angry') },
+  chicks: { label: 'Chicks', group: 'Chickens', sound: hen('chick-1', 'chick-2') },
+  rooster: { label: 'Rooster (random)', group: 'Chickens', sound: hen('rooster-crow', 'cockadoodledoo', 'rooster-scream', 'rooster-call') },
+  wings: { label: 'Wing flaps', group: 'Chickens', sound: hen('wings') },
+  barnyard: { label: 'Barnyard chaos (all of them)', group: 'Chickens', sound: hen(...HENS, 'chick-1', 'chick-2', 'rooster-crow', 'cockadoodledoo', 'rooster-scream', 'rooster-call', 'wings') },
 }
 const soundGroups = [...new Set(Object.values(SOUNDS).map((s) => s.group))]
 
