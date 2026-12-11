@@ -183,8 +183,33 @@ export function ConfettiEditor(props: ConfettiEditorProps) {
     }
     loadOverrides()
     setReady(true)
+    return modalPassThrough()
   }, [])
   return ready ? createPortal(<EditorRoot {...props} />, document.body) : null
+}
+
+/**
+ * Lets the editor work on top of an open modal. Modal libraries (Radix Dialog,
+ * focus traps, scroll locks, click-outside handlers) listen on `document` and
+ * treat the editor as "outside": they'd close the modal, pull focus back into it
+ * or block the panel's scrolling. Stop those events at <body> when they come
+ * from the editor. React's own listener for the editor portal sits on <body>,
+ * so the editor itself still gets them.
+ */
+function modalPassThrough() {
+  const body = document.body
+  const fromEditor = (e: Event) => {
+    const n = e.type === 'focusout' ? (e as FocusEvent).relatedTarget : e.target
+    return n instanceof Node && !!document.querySelector('.rcc-root')?.contains(n)
+  }
+  const stop = (e: Event) => {
+    if (fromEditor(e)) e.stopPropagation()
+  }
+  const types = ['pointerdown', 'mousedown', 'touchstart', 'click', 'focusin', 'focusout', 'wheel', 'touchmove'] as const
+  for (const t of types) body.addEventListener(t, stop)
+  return () => {
+    for (const t of types) body.removeEventListener(t, stop)
+  }
 }
 
 function matchesHotkey(e: KeyboardEvent, hotkey: string) {

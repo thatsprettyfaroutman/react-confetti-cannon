@@ -141,30 +141,49 @@ const svgSize = (markup: string): [number, number] => {
 }
 
 /**
- * SVG markup. If it uses `currentColor` (or `recolor: true`) the whole SVG is
- * used as a silhouette and painted with the palette. Otherwise it keeps its
- * own colours.
+ * Any SVG as confetti: inline markup (`'<svg …>'`) or a URL (`'/logo.svg'`,
+ * fetched on preload). It keeps its own colours unless it uses `currentColor`
+ * or you pass `recolor: true`, which turns it into a silhouette painted with
+ * the palette.
  */
-export function svg(markup: string, opts: ShapeOptions & { recolor?: boolean } = {}): Shape {
-  const recolor = opts.recolor ?? /currentColor/i.test(markup)
-  const [w0, h0] = svgSize(markup)
-  // Explicit size helps Firefox rasterise the SVG at the requested size.
-  let src = markup
-  if (!/<svg[^>]*\swidth=/i.test(src)) src = src.replace(/<svg/i, `<svg width="${w0}"`)
-  if (!/<svg[^>]*\sheight=/i.test(src)) src = src.replace(/<svg/i, `<svg height="${h0}"`)
-  if (recolor) src = src.replace(/currentColor/gi, '#000')
+export function svg(source: string, opts: ShapeOptions & { recolor?: boolean } = {}): Shape {
+  const inline = /^\s*</.test(source)
+  let src = ''
+  let recolor = opts.recolor ?? false
   let img: HTMLImageElement | undefined
   let loading: Promise<void> | undefined
-  return {
+  const prep = (markup: string) => {
+    recolor = opts.recolor ?? /currentColor/i.test(markup)
+    const [w0, h0] = svgSize(markup)
+    // Explicit size helps Firefox rasterise the SVG at the requested size.
+    let out = markup
+    if (!/<svg[^>]*\swidth=/i.test(out)) out = out.replace(/<svg/i, `<svg width="${w0}"`)
+    if (!/<svg[^>]*\sheight=/i.test(out)) out = out.replace(/<svg/i, `<svg height="${h0}"`)
+    if (recolor) out = out.replace(/currentColor/gi, '#000')
+    shape.aspect = w0 / h0
+    shape.tintable = recolor
+    src = out
+  }
+  const shape: Shape & { aspect: number; tintable: boolean } = {
     ...common(opts),
-    id: `svg:${hash(markup)}:${recolor}`,
-    aspect: w0 / h0,
+    id: inline ? `svg:${hash(source)}:${opts.recolor ?? /currentColor/i.test(source)}` : `svg:${hash(source)}:${opts.recolor ?? 'auto'}`,
+    aspect: 1,
     layers: 1,
     tintable: recolor,
     load() {
-      return (loading ??= loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(src)}`).then((i) => {
-        img = i
-      }))
+      return (loading ??= (async () => {
+        try {
+          if (!inline) {
+            const res = await fetch(source)
+            if (!res.ok) throw new Error(`HTTP ${res.status}`)
+            prep(await res.text())
+          }
+          img = await loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(src)}`)
+        } catch (e) {
+          // A broken shape shouldn't break the whole fire: it just draws nothing.
+          console.warn(`[react-confetti-cannon] svg(${inline ? 'inline' : source}) failed to load`, e)
+        }
+      })())
     },
     draw(ctx, w, h, [fill]) {
       if (!img) return
@@ -172,6 +191,8 @@ export function svg(markup: string, opts: ShapeOptions & { recolor?: boolean } =
       if (recolor) tint(ctx, w, h, fill)
     },
   }
+  if (inline) prep(source)
+  return shape
 }
 
 /** A bitmap or image URL. Pass `tint: true` to use it as a silhouette painted with the palette. */

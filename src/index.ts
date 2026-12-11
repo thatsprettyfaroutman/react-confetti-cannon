@@ -4,6 +4,7 @@ import type { ConfettiConfig, FireOptions } from './core/types'
 
 export { useConfetti, type UseConfettiOptions } from './react/useConfetti'
 export { ConfettiLayer, type ConfettiLayerProps } from './react/ConfettiLayer'
+export { ConfettiDevTools, type ConfettiDevToolsProps } from './react/DevTools'
 export { rect, circle, streamer, path, svg, image, emoji } from './core/shapes'
 export { DEFAULT_COLORS, FEATHER_DEFAULTS } from './core/defaults'
 export { styles, feather, type StyleName } from './presets/styles'
