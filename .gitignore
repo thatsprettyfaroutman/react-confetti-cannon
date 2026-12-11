@@ -1,6 +1,7 @@
 node_modules
 dist
 demo/dist
+demo/dist-celebrate
 # Brand assets that must not end up in the public repo
 demo/private
 .DS_Store

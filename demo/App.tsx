@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ConfettiLayer, PHYSICS_LABELS, physics, stats, styles, useConfetti, type Cannon, type ConfettiConfig, type ConfettiStats, type PhysicsName } from '../src'
 import { ConfettiEditor } from '../src/editor'
+import { BEHIND } from './cannons'
 import { brandColorsStyle, brandStyle } from './feathers'
 
 const STYLES: Record<string, { label: string; config: ConfettiConfig }> = {
@@ -54,12 +55,6 @@ const STRESS: Cannon[] = [
   { x: 0.75, y: 1, angle: -8, spread: 60, power: 4.4 },
 ]
 const POP: Cannon[] = [{ x: 0.5, y: 0.5, angle: 0, spread: 360, power: 1.1 }]
-// Hidden behind the hero card, aimed up past its top edge (tuned in the editor).
-const BEHIND: Cannon[] = [
-  { x: 0.501, y: 0.715, angle: 0, spread: 104, power: 3.8 },
-  { x: 0.274, y: 0.722, angle: -21.5, spread: 84, power: 3.1 },
-  { x: 0.726, y: 0.722, angle: 21.5, spread: 84, power: 3.1 },
-]
 
 /** useState persisted in localStorage, so reloads keep your picks. */
 function useStored<T extends string>(key: string, initial: T, valid: (v: string) => boolean) {

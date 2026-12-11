@@ -13,5 +13,6 @@
     "skipLibCheck": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "demo"]
+  "include": ["src", "demo"],
+  "exclude": ["demo/vite.config.ts", "demo/dist*"]
 }
