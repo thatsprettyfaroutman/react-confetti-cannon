@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
+import { anchorTarget } from '../core/engine'
 import { engine, mergeConfig, registry } from '../core/registry'
 import type { Anchor, ConfettiConfig } from '../core/types'
 
@@ -46,10 +47,7 @@ export function useConfetti(config?: ConfettiConfig, options: UseConfettiOptions
     return registry().register({
       name,
       config: () => latest.current.config,
-      anchor: () => {
-        const a = resolveAnchor(latest.current.options.anchor)
-        return typeof a === 'function' ? a() : a
-      },
+      anchor: () => anchorTarget(resolveAnchor(latest.current.options.anchor)),
       fire,
     })
   }, [name, fire])

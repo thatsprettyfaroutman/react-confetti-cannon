@@ -64,7 +64,8 @@ It renders nothing and loads nothing until you ask for it:
 
 Then press **⌥C** (or the 🎉 button):
 
-- drag a cannon's body to move it, its white tip for angle and power, the yellow knobs for spread (Shift snaps)
+- drag a cannon's body to move it, its white tip for angle and max power, the hollow dot for min power, the yellow knobs for spread (Shift snaps)
+- **📍 Attach** the cannons to any element on the page by clicking it
 - dotted lines preview where the strongest and weakest pieces will fly
 - switch **style** and **sound**, tweak counts, sizes, physics, **colours and how much of each**, then hit **F** to fire
 - **Copy config** gives you a ready-to-paste object
@@ -102,7 +103,8 @@ const { fire } = useConfetti({ ...styles.pastel, ...physics.floaty, cannons })
 | `x`, `y` | 0–1 across the anchor box (the viewport, unless you anchor to an element) |
 | `angle`  | degrees, 0 = straight up, positive = clockwise                            |
 | `spread` | width of the firing cone, in degrees                                      |
-| `power`  | launch speed in viewport-heights per second, so it scales with the screen |
+| `power`  | launch speed of the fastest pieces, in viewport-heights per second (scales with the screen) |
+| `minPower` | launch speed of the slowest pieces; each piece gets a random speed in between (default `power × (1 − powerVariance)`) |
 
 ### Attach cannons to an element
 
@@ -116,7 +118,15 @@ const { fire } = useConfetti(
 )
 ```
 
-`anchor` takes a ref, an element, or a function returning an element or a `DOMRect`.
+`anchor` takes a ref, an element, a CSS selector, or a function returning an element or a `DOMRect`.
+
+No ref handy? Put the selector in the config instead, where it also wins over the hook's `anchor`:
+
+```tsx
+useConfetti({ anchor: '#signup-modal', cannons }) // or '[data-confetti="hero"]', or 'viewport'
+```
+
+Or skip the typing: in the editor, hit **📍 Attach**, hover the page (↑/↓ walks to the parent/child), and click. The cannons stay where they are on screen, now attached to that element, and **Copy config** includes the `anchor` selector. It prefers an `id` or a `data-confetti` attribute, so giving your element one makes the selector sturdy.
 
 ### 🪟 Modals
 
@@ -260,7 +270,8 @@ The cork is "Champagne Cork" by [KenRT](https://freesound.org/people/KenRT/sound
 | `drag`                     | `4`                | higher = pops, then floats                           |
 | `flutter`                  | `1`                | side-to-side sway                                    |
 | `spin`                     | `1`                | spin / flip speed                                    |
-| `powerVariance`            | `0.5`              | 0 = every piece at full power                        |
+| `powerVariance`            | `0.5`              | for cannons without `minPower`: 0 = all at full power |
+| `anchor`                   | hook's `anchor`    | CSS selector of the element to attach to, or `'viewport'` |
 | `lifetime`                 | `10`               | seconds before a piece fades out                     |
 | `delay`                    | `0`                | seconds                                              |
 | `motion`                   | per shape          | force `'tumble'` or `'feather'` for every shape      |

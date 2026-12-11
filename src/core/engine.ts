@@ -134,7 +134,7 @@ export class Engine {
     this.mount()
     this.raise()
     this.updateDpr()
-    const job = this.prepare(cfg, opts.anchor)
+    const job = this.prepare(cfg, cfg.anchor ?? opts.anchor)
 
     return new Promise<void>((resolve) => {
       this.groups.set(job.group, { alive: 0, emitting: cfg.stream > 0 ? 1 : 0, resolve })
@@ -607,8 +607,15 @@ function pickIndex(cum: number[] | null, n: number) {
 /** Slowest launch speed of a cannon: its `minPower`, or derived from `powerVariance`. Never above `power`. */
 export const minPowerOf = (c: Cannon, powerVariance: number) => Math.min(c.power, Math.max(0, c.minPower ?? c.power * (1 - powerVariance)))
 
-export function anchorRect(anchor: Anchor): { left: number; top: number; width: number; height: number } {
+/** The element (or rect) an anchor points at right now; null/undefined = the viewport. */
+export function anchorTarget(anchor: Anchor): Element | DOMRect | null | undefined {
   const a = typeof anchor === 'function' ? anchor() : anchor
+  if (typeof a === 'string') return a === 'viewport' ? null : document.querySelector(a)
+  return a
+}
+
+export function anchorRect(anchor: Anchor): { left: number; top: number; width: number; height: number } {
+  const a = anchorTarget(anchor)
   if (a && 'getBoundingClientRect' in a) return a.getBoundingClientRect()
   if (a) return a
   return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }

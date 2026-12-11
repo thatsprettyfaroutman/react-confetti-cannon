@@ -110,6 +110,13 @@ export interface ConfettiConfig {
    */
   layer?: string | { rise: string; fall: string }
   /**
+   * Attach the cannons to the element matching this CSS selector (`'#signup'`,
+   * `'[data-confetti="hero"]'`), or `'viewport'`. Wins over the hook's `anchor`
+   * option. Handy when there's no ref to pass, and what the editor's Attach
+   * button writes.
+   */
+  anchor?: string
+  /**
    * What to do when the user prefers reduced motion.
    * - `reduce` (default): a quarter of the pieces, no stream
    * - `skip`: nothing
@@ -127,15 +134,19 @@ export interface ConfettiConfig {
   sound?: boolean | string | string[] | SoundConfig
 }
 
-export type ResolvedConfig = Required<Omit<ConfettiConfig, 'feather' | 'motion' | 'layer' | 'colorWeights'>> & {
+export type ResolvedConfig = Required<Omit<ConfettiConfig, 'feather' | 'motion' | 'layer' | 'colorWeights' | 'anchor'>> & {
   colorWeights?: number[]
+  anchor?: string
   feather: Required<FeatherConfig>
   motion?: Motion
   layer?: ConfettiConfig['layer']
 }
 
-/** Something cannons can be positioned relative to. */
-export type Anchor = Element | null | undefined | (() => Element | DOMRect | null | undefined)
+/**
+ * Something cannons can be positioned relative to: an element, a CSS selector
+ * (`'#signup'`, or `'viewport'`), or a function returning an element or a rect.
+ */
+export type Anchor = Element | string | null | undefined | (() => Element | DOMRect | null | undefined)
 
 export interface FireOptions {
   anchor?: Anchor

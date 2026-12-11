@@ -153,4 +153,40 @@ span.rcc-swatch { cursor: default; }
   border-radius: 6px;
   resize: vertical;
 }
+
+.rcc-picker { position: fixed; inset: 0; pointer-events: auto; cursor: crosshair; z-index: 3; }
+.rcc-pick-box {
+  position: fixed;
+  pointer-events: none;
+  outline: 2px solid var(--rcc-accent);
+  outline-offset: 1px;
+  background: rgba(255, 212, 59, 0.12);
+  border-radius: 3px;
+}
+.rcc-pick-label {
+  position: absolute;
+  left: -2px;
+  bottom: calc(100% + 6px);
+  max-width: 70vw;
+  padding: 3px 7px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 11px/1.4 ui-monospace, monospace;
+  color: var(--rcc-accent-ink);
+  background: var(--rcc-accent);
+  border-radius: 5px;
+}
+.rcc-pick-hint {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  translate: -50% 0;
+  padding: 7px 12px;
+  pointer-events: none;
+  color: var(--rcc-text);
+  background: var(--rcc-bg);
+  border: 1px solid var(--rcc-line);
+  border-radius: 999px;
+}
 `

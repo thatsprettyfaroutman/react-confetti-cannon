@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { DEFAULT_COLORS, defaults, FEATHER_DEFAULTS, resolveConfig } from '../core/defaults'
-import { anchorRect, minPowerOf, type PreviewPath } from '../core/engine'
+import { anchorRect, anchorTarget, minPowerOf, type PreviewPath } from '../core/engine'
 import { engine, mergeConfig, registry, type RegistryEntry } from '../core/registry'
-import type { Cannon, ColorSpec, ConfettiConfig, FeatherConfig, Paint, ResolvedConfig } from '../core/types'
+import type { Anchor, Cannon, ColorSpec, ConfettiConfig, FeatherConfig, Paint, ResolvedConfig } from '../core/types'
 import { PHYSICS_LABELS, physics, type PhysicsName } from '../presets/physics'
 import { styles as builtinStyles } from '../presets/styles'
 import { CSS } from './styles'
@@ -56,7 +56,7 @@ const PREFIX = 'react-confetti-cannon:'
 const PX_PER_POWER = 40
 
 type NumKey = 'burst' | 'stream' | 'streamDuration' | 'gravity' | 'drag' | 'flutter' | 'spin' | 'powerVariance' | 'lifetime'
-type Editable = Pick<ResolvedConfig, NumKey | 'cannons' | 'size' | 'feather' | 'motion' | 'colors' | 'colorWeights' | 'sound'> & Partial<Pick<ResolvedConfig, 'shapes'>>
+type Editable = Pick<ResolvedConfig, NumKey | 'cannons' | 'size' | 'feather' | 'motion' | 'colors' | 'colorWeights' | 'sound' | 'anchor'> & Partial<Pick<ResolvedConfig, 'shapes'>>
 type FeatherKey = keyof FeatherConfig
 
 const NUM_FIELDS: { key: NumKey; label: string; min: number; max: number; step: number }[] = [
@@ -204,6 +204,7 @@ function toCode(cfg: Editable, code: ConfettiConfig | undefined, override?: Over
   const style = override?.$style
   if (style && style in builtinStyles) lines.push(`  ...styles.${style},`)
   else if (style) lines.push(`  // style: '${style}' (shapes from your editor \`styles\`)`)
+  if (cfg.anchor && (override?.anchor !== undefined || code?.anchor !== undefined)) lines.push(`  anchor: '${cfg.anchor.replace(/'/g, "\\'")}',`)
   lines.push('  cannons: [')
   for (const c of cfg.cannons) {
     const min = round(minPowerOf(c, cfg.powerVariance), 0.05)
@@ -357,7 +358,7 @@ function useEditable(name: string, entry: RegistryEntry) {
   const override = reg.overrides.get(name)
   const base = resolveConfig(code)
   const cfg = resolveConfig(code, override)
-  const update = (patch: Partial<Editable> & { $style?: string }) => saveOverride(name, { ...override, ...patch })
+  const update = (patch: Partial<Editable> & { $style?: string; anchor?: string }) => saveOverride(name, { ...override, ...patch })
   return { code, base, cfg, override, update }
 }
 
@@ -381,12 +382,15 @@ const useSelection = () => useSyncExternalStore(selection.subscribe, selection.g
 
 type Box = { left: number; top: number; width: number; height: number; vw: number; vh: number; isViewport: boolean }
 
-function useAnchorBox(entry: RegistryEntry): Box {
-  const [box, setBox] = useState<Box>(() => measure(entry))
+/** The anchor in effect: the config's selector (from code or an Attach) wins over the hook's. */
+const effectiveAnchor = (cfg: { anchor?: string }, entry: RegistryEntry): Anchor => cfg.anchor ?? entry.anchor
+
+function useAnchorBox(anchor: Anchor): Box {
+  const [box, setBox] = useState<Box>(() => measure(anchor))
   useEffect(() => {
     let raf = 0
     const loop = () => {
-      const next = measure(entry)
+      const next = measure(anchor)
       setBox((prev) =>
         prev.left === next.left &&
         prev.top === next.top &&
@@ -401,13 +405,13 @@ function useAnchorBox(entry: RegistryEntry): Box {
     }
     loop()
     return () => cancelAnimationFrame(raf)
-  }, [entry])
+  }, [anchor])
   return box
 }
 
-function measure(entry: RegistryEntry): Box {
-  const a = typeof entry.anchor === 'function' ? entry.anchor() : entry.anchor
-  const r = anchorRect(entry.anchor)
+function measure(anchor: Anchor): Box {
+  const a = anchorTarget(anchor)
+  const r = anchorRect(anchor)
   return {
     left: r.left,
     top: r.top,
@@ -425,7 +429,7 @@ type DragKind = { kind: 'move' } | { kind: 'tip' } | { kind: 'min' } | { kind: '
 
 function Stage({ name, entry, autoFire }: { name: string; entry: RegistryEntry; autoFire: boolean }) {
   const { cfg, code, override, update } = useEditable(name, entry)
-  const box = useAnchorBox(entry)
+  const box = useAnchorBox(effectiveAnchor(cfg, entry))
   const current = useSelection()
   const drag = useRef<(DragKind & { i: number }) | null>(null)
 
@@ -612,6 +616,109 @@ function Stage({ name, entry, autoFire }: { name: string; entry: RegistryEntry; 
         )
       })}
     </svg>
+  )
+}
+
+// --- attach picker ---------------------------------------------------------------
+
+const cssEscape = (v: string) => window.CSS.escape(v)
+const unique = (sel: string) => {
+  try {
+    return document.querySelectorAll(sel).length === 1
+  } catch {
+    return false
+  }
+}
+// Generated ids/classes change between renders or builds: React useId (`:r1:`),
+// Radix/Headless UI ids, styled-components / CSS-module / emotion hashes.
+const stableId = (id: string) => !!id && !/[:]|^(radix|headlessui|react|mui)-|\d{3,}/i.test(id)
+const stableClass = (c: string) => /^[a-z][a-z0-9_-]*$/.test(c) && !/^(sc-|css-|jsx-|emotion-)/.test(c) && !/\d{3,}/.test(c)
+const ATTRS = ['data-confetti', 'data-testid', 'data-test', 'data-cy', 'aria-label']
+
+/** A selector for this element on its own, if it has something stable to go by. */
+function ownSelector(el: Element): string | undefined {
+  const tag = el.tagName.toLowerCase()
+  if (stableId(el.id) && unique(`#${cssEscape(el.id)}`)) return `#${cssEscape(el.id)}`
+  for (const attr of ATTRS) {
+    const v = el.getAttribute(attr)
+    if (v && unique(`${tag}[${attr}="${cssEscape(v)}"]`)) return `${tag}[${attr}="${cssEscape(v)}"]`
+  }
+  const role = el.getAttribute('role')
+  if (role && unique(`[role="${role}"]`)) return `[role="${role}"]`
+  const cls = [...el.classList].filter(stableClass).map((c) => `.${cssEscape(c)}`).join('')
+  if (cls && unique(tag + cls)) return tag + cls
+  return undefined
+}
+
+/** Shortest readable selector that matches only `el`. */
+function selectorFor(el: Element): string {
+  const parts: string[] = []
+  for (let node: Element | null = el; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
+    const own = ownSelector(node)
+    if (own) {
+      parts.unshift(own)
+      return parts.join(' > ')
+    }
+    const tag = node.tagName.toLowerCase()
+    const same = node.parentElement ? [...node.parentElement.children].filter((c) => c.tagName === node!.tagName) : []
+    parts.unshift(same.length > 1 ? `${tag}:nth-of-type(${same.indexOf(node) + 1})` : tag)
+    if (unique(parts.join(' > '))) return parts.join(' > ')
+  }
+  return ['body', ...parts].join(' > ')
+}
+
+/** Click-to-pick overlay. ↑/↓ walk to the parent/child, Esc cancels. */
+function Picker({ onPick, onCancel }: { onPick: (el: Element) => void; onCancel: () => void }) {
+  const [deepest, setDeepest] = useState<Element>()
+  const [up, setUp] = useState(0)
+  let target = deepest
+  for (let i = 0; i < up && target?.parentElement && target.parentElement !== document.body; i++) target = target.parentElement
+  const r = target?.getBoundingClientRect()
+
+  const at = (x: number, y: number) =>
+    document
+      .elementsFromPoint(x, y)
+      .find((n) => !n.closest('.rcc-root') && n !== document.body && n !== document.documentElement && !(n as HTMLElement).dataset?.confettiCannon)
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCancel()
+      else if (e.key === 'ArrowUp') setUp((u) => u + 1)
+      else if (e.key === 'ArrowDown') setUp((u) => Math.max(0, u - 1))
+      else return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    window.addEventListener('keydown', key, true)
+    return () => window.removeEventListener('keydown', key, true)
+  }, [onCancel])
+
+  return (
+    <div
+      className="rcc-picker"
+      onPointerMove={(e) => {
+        const el = at(e.clientX, e.clientY)
+        if (el !== deepest) {
+          setDeepest(el)
+          setUp(0)
+        }
+      }}
+      onPointerDown={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        if (target) onPick(target)
+      }}
+      onContextMenu={(e) => (e.preventDefault(), onCancel())}
+    >
+      {target && r && (
+        <div className="rcc-pick-box" style={{ left: r.left, top: r.top, width: r.width, height: r.height }}>
+          <span className="rcc-pick-label">
+            {selectorFor(target)} · {Math.round(r.width)}×{Math.round(r.height)}
+          </span>
+        </div>
+      )}
+      <div className="rcc-pick-hint">Click an element to attach the cannons · ↑ parent · ↓ child · Esc cancels</div>
+    </div>
   )
 }
 
@@ -816,13 +923,27 @@ function EntryControls({
     update({ cannons })
     selection.set(select)
   }
-  const anchorEl = typeof entry.anchor === 'function' ? entry.anchor() : entry.anchor
+  const anchor = effectiveAnchor(cfg, entry)
+  const anchorEl = anchorTarget(anchor)
   const anchorLabel =
-    anchorEl instanceof Element
-      ? `${anchorEl.tagName.toLowerCase()}${anchorEl.id ? `#${anchorEl.id}` : ''}${
-          anchorEl.classList[0] ? `.${anchorEl.classList[0]}` : ''
-        }`
-      : 'viewport'
+    typeof cfg.anchor === 'string'
+      ? cfg.anchor
+      : anchorEl instanceof Element
+        ? `${anchorEl.tagName.toLowerCase()}${anchorEl.id ? `#${anchorEl.id}` : ''}${anchorEl.classList[0] ? `.${anchorEl.classList[0]}` : ''}`
+        : 'viewport'
+  const [picking, setPicking] = useState(false)
+
+  /** Re-anchor, keeping every cannon where it is on screen. */
+  const reanchor = (next: string) => {
+    const from = anchorRect(anchor)
+    const to = anchorRect(next)
+    const cannons = cfg.cannons.map((c) => ({
+      ...c,
+      x: round((from.left + c.x * from.width - to.left) / (to.width || 1)),
+      y: round((from.top + c.y * from.height - to.top) / (to.height || 1)),
+    }))
+    update({ anchor: next, cannons })
+  }
 
   const copy = async () => {
     const text = toCode(cfg, code, override as Override | undefined)
@@ -839,7 +960,29 @@ function EntryControls({
     <>
       <div className="rcc-section">
         <div className="rcc-row">
-          <span className="rcc-label rcc-grow">Cannons · {anchorLabel}</span>
+          <span className="rcc-label rcc-grow" title={`Positions are relative to ${anchorLabel}`}>
+            Cannons · {anchorLabel}
+          </span>
+          {anchorEl instanceof Element && (
+            <button className="rcc-btn" title="Make positions relative to the whole viewport" onClick={() => reanchor('viewport')}>
+              Detach
+            </button>
+          )}
+          <button className="rcc-btn" title="Pick an element on the page to attach these cannons to" onClick={() => setPicking(true)}>
+            📍 Attach
+          </button>
+          {picking &&
+            createPortal(
+              <Picker
+                onPick={(el) => {
+                  setPicking(false)
+                  reanchor(selectorFor(el))
+                  commit()
+                }}
+                onCancel={() => setPicking(false)}
+              />,
+              document.querySelector('.rcc-root') ?? document.body,
+            )}
         </div>
         <div className="rcc-row">
           {cfg.cannons.map((_, j) => (
