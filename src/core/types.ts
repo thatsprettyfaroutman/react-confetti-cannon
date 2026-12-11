@@ -40,14 +40,12 @@ export interface FeatherConfig {
   jet?: number
 }
 
-/** Built-in synthesised party-popper sounds, or your own samples. */
+/** Sound on fire: your own samples and loudness. */
 export interface SoundConfig {
   /** 0–1. Default 0.5. */
   volume?: number
-  /** Your own sample URL(s) instead of the built-in pop; one is picked at random per fire. */
+  /** Sample URL(s); one is picked at random per fire. Default: the built-in champagne cork. */
   src?: string | string[]
-  /** Soft paper hiss while `stream` sprays (built-in sound only). Default true. */
-  spray?: boolean
 }
 
 export interface Cannon {
@@ -114,11 +112,14 @@ export interface ConfettiConfig {
    */
   reducedMotion?: 'reduce' | 'skip' | 'ignore'
   /**
-   * Play a sound on fire. Off by default. `true` = synthesised party popper
-   * (no assets), or `{ volume, src, spray }`. Only plays when fired from a user
-   * interaction (browser autoplay rules).
+   * Play a sound on fire (once per fire, not per cannon). Off by default.
+   * - `true`: the built-in champagne cork
+   * - `'/bawk.mp3'` or `['/a.mp3', '/b.mp3']`: your own sample(s), one picked at random
+   * - `{ src, volume }`: same, with a volume (0–1, default 0.5)
+   *
+   * Only plays when fired from a user interaction (browser autoplay rules).
    */
-  sound?: boolean | SoundConfig
+  sound?: boolean | string | string[] | SoundConfig
 }
 
 export type ResolvedConfig = Required<Omit<ConfettiConfig, 'feather' | 'motion' | 'layer' | 'colorWeights'>> & {

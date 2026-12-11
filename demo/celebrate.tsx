@@ -1,5 +1,5 @@
 // Standalone share page: just the "behind the card" celebrate button.
-// Champagne cork every time, except every 5th click: a hen.
+// The built-in champagne cork every time, except every 5th click: a hen.
 import { StrictMode, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ConfettiDevTools, ConfettiLayer, physics, preload, styles, useConfetti, type ConfettiConfig, type SoundConfig } from '../src'
@@ -9,7 +9,6 @@ import './demo.css'
 
 // Relative to the page, so the built folder works wherever it's hosted.
 const sfx = (name: string) => `${import.meta.env.BASE_URL}sfx/${name}.mp3`
-const CORK: SoundConfig = { src: sfx('cork') }
 const HEN: SoundConfig = { src: ['hen-call-1', 'hen-call-2', 'hen-call-3'].map((n) => sfx(`chickens/${n}`)) }
 const HEN_EVERY = 5
 
@@ -19,7 +18,7 @@ const CONFIG: ConfettiConfig = {
   cannons: BEHIND,
   burst: 164,
   layer: { rise: 'behind', fall: 'front' },
-  sound: CORK,
+  sound: true, // the built-in champagne cork
 }
 
 function Celebrate() {
@@ -46,7 +45,7 @@ function Celebrate() {
         </button>
       </section>
       {/* ?confetti in the URL (or confetti.edit() in the console) opens the editor. */}
-      <ConfettiDevTools styles={brandStyle && { 'SafetyWing feathers': brandStyle }} sounds={{ 'Champagne cork': CORK, 'Hen call': HEN }} />
+      <ConfettiDevTools styles={brandStyle && { 'SafetyWing feathers': brandStyle }} sounds={{ 'Hen call': HEN }} />
     </main>
   )
 }

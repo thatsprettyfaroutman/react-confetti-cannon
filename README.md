@@ -14,7 +14,7 @@
 - 🎨 **Bring your own confetti.** Any SVG (inline or by URL), images, emoji, multi-colour paths and gradients, with a say in exactly how much of each colour you get.
 - 🃏 **Depth.** Pieces can rise from _behind_ a card or modal and rain down in front of it.
 - 🪶 **Real feather physics.** Falling-leaf aerodynamics, the kind with a paper behind it.
-- 🔊 **Pop!** An optional party-popper sound, synthesised on the fly. No audio files.
+- 🔊 **Pop!** An optional champagne-cork pop, or any sound of your own (chickens, say).
 - 🏎 **Fast and polite.** One shared canvas, a typed-array particle pool and a sprite atlas, so each piece costs one `drawImage`. The animation loop only runs while confetti is in the air.
 - 🧩 **Next.js ready.** SSR-safe, `'use client'` built in, works in the App Router.
 
@@ -227,18 +227,23 @@ Not feeling the physics? `{ ...physics.paper }` makes feathers flutter like pape
 
 ## 🔊 Pop!
 
-Sound is off by default. `sound: true` plays a synthesised party popper (crack, thump, a whoosh of air, paper crackle; no audio files). It plays once per fire, panned to where your cannons are, with a papery hiss while a `stream` sprays. No two pops sound quite the same.
+Sound is off by default. `sound: true` pops a champagne cork, once per fire, panned to where your cannons are. Bring your own sounds whenever you like:
 
 ```ts
-useConfetti({ sound: true })
-useConfetti({ sound: { volume: 0.3 } })
-useConfetti({ sound: { src: ['/sfx/cork.mp3', '/sfx/bawk.mp3'] } }) // your own samples, one picked at random per fire
+useConfetti({ sound: true }) // the built-in cork
+useConfetti({ sound: '/sfx/bawk.mp3' }) // your own sample
+useConfetti({ sound: ['/sfx/bawk-1.mp3', '/sfx/bawk-2.mp3'] }) // one picked at random per fire
+useConfetti({ sound: { src: '/sfx/bawk.mp3', volume: 0.3 } }) // volume 0–1, default 0.5
+
+fire({ sound: '/sfx/rooster.mp3' }) // or just for this one fire
 configure({ volume: 0 }) // global mute, e.g. for a site-wide sound toggle
 ```
 
-Browsers only allow sound after someone has interacted with the page, so a fire from a click goes _pop_ and an auto-fire on page load stays quiet. Samples are fetched and decoded ahead of time.
+Browsers only allow sound after someone has interacted with the page, so a fire from a click goes _pop_ and an auto-fire on page load stays quiet. Sounds are fetched and decoded ahead of time, and the cork only downloads if you use it.
 
 (We tried chickens. Highly recommended. 🐔)
+
+The cork is "Champagne Cork" by [KenRT](https://freesound.org/people/KenRT/sounds/392624/), CC0.
 
 ## ⚙️ All the knobs
 
@@ -261,7 +266,7 @@ Browsers only allow sound after someone has interacted with the page, so a fire 
 | `motion`                   | per shape          | force `'tumble'` or `'feather'` for every shape      |
 | `feather`                  | see above          | physics for `motion: 'feather'`                      |
 | `layer`                    | top canvas         | a `<ConfettiLayer>` name, or `{ rise, fall }`        |
-| `sound`                    | `false`            | `true` or `{ volume, src, spray }`                   |
+| `sound`                    | `false`            | `true` (cork), a URL, URLs, or `{ src, volume }`     |
 | `reducedMotion`            | `'reduce'`         | `'reduce'` (¼ of the pieces), `'skip'` or `'ignore'` |
 
 `drag`, `flutter` and `spin` only affect paper (`tumble`) pieces.
@@ -295,7 +300,6 @@ pnpm build
 pnpm gif      # re-record docs/confetti.gif (needs pnpm dev running)
 pnpm sim      # headless feather flight metrics
 pnpm strobe   # stroboscopic PNG of simulated feathers, e.g. pnpm strobe 'panels=swing=2;swing=5'
-pnpm sound    # render the synthesised sounds to /tmp/rcc-sound/*.wav + a spectrogram
 ```
 
 ## License

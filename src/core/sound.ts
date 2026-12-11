@@ -1,177 +1,48 @@
-import type { SoundConfig } from './types'
+import type { ConfettiConfig } from './types'
 
 /**
- * Party-popper sounds, synthesised into AudioBuffers: no assets, no licences,
- * and a slightly different pop each time (seeded variants × random pitch).
- * The synth functions are pure so `pnpm sound` can render them to WAV in Node.
+ * Sound on fire: a built-in champagne cork (`sound: true`), or your own
+ * samples by URL (`sound: '/bawk.mp3'`, an array, or `{ src, volume }`).
+ * Samples are fetched and decoded ahead of time and never need an
+ * AudioContext until the first click, so autoplay rules stay happy.
  */
 
-const TAU = Math.PI * 2
-const POP_VARIANTS = 4
-const SR = 48000
-
-/** Seeded PRNG (mulberry32), so variants are stable between page loads. */
-const prng = (seed: number) => () => {
-  seed = (seed + 0x6d2b79f5) | 0
-  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-}
-
-/** State-variable filter (Zavalishin TPT): stable under per-sample cutoff sweeps. */
-class Svf {
-  private s1 = 0
-  private s2 = 0
-  bp = 0
-  hp = 0
-  /** k = 1/Q. */
-  constructor(
-    private sr: number,
-    private k: number,
-  ) {}
-  run(x: number, fc: number) {
-    const g = Math.tan((Math.PI * Math.min(fc, this.sr * 0.45)) / this.sr)
-    const a1 = 1 / (1 + g * (g + this.k))
-    const a2 = g * a1
-    const a3 = g * a2
-    const v3 = x - this.s2
-    const v1 = a1 * this.s1 + a2 * v3
-    const v2 = this.s2 + a2 * this.s1 + a3 * v3
-    this.s1 = 2 * v1 - this.s1
-    this.s2 = 2 * v2 - this.s2
-    this.bp = this.k * v1 // unity gain at the centre
-    this.hp = x - this.k * v1 - v2
-  }
-}
-
-const normalize = (out: Float32Array, peak: number) => {
-  let m = 0
-  for (let i = 0; i < out.length; i++) m = Math.max(m, Math.abs(out[i]))
-  if (m > 0) for (let i = 0; i < out.length; i++) out[i] *= peak / m
-  return out
-}
-
-/**
- * Sparse paper ticks: short noise grains at `rate(t)` per second, through a
- * bright band-pass. Many overlapping grains = crackle; few = individual flicks.
- */
-class Crackle {
-  private env = 0
-  private amp = 0
-  private f: Svf
-  private decay: number
-  constructor(
-    private sr: number,
-    private r: () => number,
-    private fc: number,
-    grain = 0.0012,
-  ) {
-    this.f = new Svf(sr, 1.1)
-    this.decay = Math.exp(-1 / (sr * grain))
-  }
-  next(rate: number) {
-    const r = this.r
-    if (r() < rate / this.sr) {
-      this.env = 1
-      this.amp = 0.25 + r() * 0.75
-      this.fc *= 0.85 + r() * 0.3 // each flick a slightly different paper
-      this.fc = Math.min(7000, Math.max(2200, this.fc))
-    }
-    this.env *= this.decay
-    this.f.run((r() * 2 - 1) * this.env * this.amp, this.fc)
-    return this.f.bp
-  }
-}
-
-/** One cannon shot: crack + thump + air whoosh + paper crackle, ~0.9 s. */
-export function synthPop(sr: number, seed: number): Float32Array {
-  const r = prng(seed)
-  const n = Math.round(sr * 0.9)
-  const out = new Float32Array(n)
-  const tint = 0.85 + r() * 0.3
-  const crack = new Svf(sr, 1.2)
-  const air = new Svf(sr, 1.3)
-  const paper = new Crackle(sr, r, 4200 * tint)
-  let phase = 0
-  const fadeFrom = n - Math.round(sr * 0.08)
-  for (let i = 0; i < n; i++) {
-    const t = i / sr
-    // Sharp ignition crack: high-passed noise, ~4 ms.
-    crack.run(r() * 2 - 1, 1400 * tint)
-    const c = crack.hp * Math.min(1, t / 0.0003) * Math.exp(-t / 0.0045)
-    // Low "thoomp" of the tube: sine sweeping 190 → 50 Hz.
-    phase += (TAU * (50 + 140 * Math.exp(-t / 0.02))) / sr
-    const th = Math.sin(phase) * Math.min(1, t / 0.002) * Math.exp(-t / 0.055)
-    // Air blast: band-passed noise sweeping down from ~3.4 kHz.
-    air.run(r() * 2 - 1, 550 + 2900 * tint * Math.exp(-t / 0.11))
-    const a = air.bp * (1 - Math.exp(-t / 0.006)) * Math.exp(-t / 0.17)
-    // Confetti leaving the tube: dense crackle that thins out.
-    const p = paper.next(1600 * Math.exp(-t / 0.09) + 70 * Math.exp(-t / 0.5))
-    let s = 0.9 * c + 0.55 * th + 0.75 * a + 1.1 * p
-    if (i > fadeFrom) s *= (n - i) / (n - fadeFrom)
-    out[i] = s
-  }
-  return normalize(out, 0.9)
-}
-
-/** Seamless loop of paper spraying out (for `stream`): soft hiss + steady crackle. */
-export function synthSpray(sr: number, seed: number, seconds = 1.5): Float32Array {
-  const r = prng(seed)
-  const len = Math.round(sr * seconds)
-  const xf = Math.round(sr * 0.2)
-  const tmp = new Float32Array(len + xf)
-  const hiss = new Svf(sr, 1.4)
-  const paper = new Crackle(sr, r, 4000)
-  let wobble = 0
-  for (let i = 0; i < tmp.length; i++) {
-    const t = i / sr
-    wobble += ((r() * 2 - 1) * 40 - wobble) / (sr * 0.05) // slow random gusts
-    hiss.run(r() * 2 - 1, 2600 + 600 * Math.sin(TAU * 0.7 * t))
-    tmp[i] = 0.12 * hiss.bp * (0.7 + 0.3 * Math.tanh(wobble)) + paper.next(420 * (0.8 + 0.4 * Math.tanh(wobble)))
-  }
-  // Equal-power crossfade of the overhang into the start, so the loop point is invisible.
-  const out = tmp.subarray(0, len)
-  for (let i = 0; i < xf; i++) {
-    const u = i / xf
-    out[i] = tmp[i] * Math.sin((u * Math.PI) / 2) + tmp[len + i] * Math.cos((u * Math.PI) / 2)
-  }
-  return normalize(new Float32Array(out), 0.7)
-}
+const BUILTIN = 'builtin:cork'
 
 interface Resolved {
   volume: number
+  /** URLs, or [BUILTIN]. */
   src: string[]
-  spray: boolean
 }
 
-export const SOUND_DEFAULTS: Required<Omit<SoundConfig, 'src'>> = { volume: 0.5, spray: true }
+export const SOUND_DEFAULTS = { volume: 0.5 }
 
-export const resolveSound = (s: boolean | SoundConfig | undefined): Resolved | null => {
+const list = (src: string | string[] | undefined) => (src == null ? [] : Array.isArray(src) ? src : [src])
+
+export const resolveSound = (s: ConfettiConfig['sound']): Resolved | null => {
   if (!s) return null
-  const o = s === true ? {} : s
-  const src = o.src == null ? [] : Array.isArray(o.src) ? o.src : [o.src]
-  return { volume: o.volume ?? SOUND_DEFAULTS.volume, spray: o.spray ?? SOUND_DEFAULTS.spray, src }
+  if (s === true) return { volume: SOUND_DEFAULTS.volume, src: [BUILTIN] }
+  if (typeof s === 'string' || Array.isArray(s)) return { volume: SOUND_DEFAULTS.volume, src: list(s) }
+  const src = list(s.src)
+  return { volume: s.volume ?? SOUND_DEFAULTS.volume, src: src.length ? src : [BUILTIN] }
 }
 
 export interface PlayOptions {
   /** -1 … 1 per cannon (screen position); the sound is panned to their average. */
   pans: number[]
   burst: number
-  stream: number
-  streamDuration: number
   master: number
 }
 
-const toBuffer = (data: Float32Array) => {
-  const b = new AudioBuffer({ length: data.length, sampleRate: SR, numberOfChannels: 1 })
-  b.copyToChannel(data as Float32Array<ArrayBuffer>, 0)
-  return b
+const base64ToBuffer = (b64: string) => {
+  const bin = atob(b64)
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+  return out.buffer
 }
 
 export class Sound {
   private ctx?: AudioContext
-  private pops?: AudioBuffer[]
-  private spray?: AudioBuffer
   private samples = new Map<string, Promise<AudioBuffer | null>>()
   private decoded = new Map<string, AudioBuffer | null>()
 
@@ -188,27 +59,22 @@ export class Sound {
     if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {})
   }
 
-  /** Synthesise built-ins / fetch + decode samples. Never needs an AudioContext. */
-  async load(sound: boolean | SoundConfig | undefined) {
+  /** Fetch + decode the samples a config uses. Never needs an AudioContext. */
+  async load(sound: ConfettiConfig['sound']) {
     const s = resolveSound(sound)
     if (!s || typeof AudioBuffer === 'undefined') return
-    if (s.src.length) {
-      await Promise.all(s.src.map((url) => this.sample(url)))
-      return
-    }
-    this.builtins()
-  }
-
-  private builtins() {
-    this.pops ??= Array.from({ length: POP_VARIANTS }, (_, i) => toBuffer(synthPop(SR, 101 + i * 7919)))
+    await Promise.all(s.src.map((url) => this.sample(url)))
   }
 
   private sample(url: string) {
     let p = this.samples.get(url)
     if (!p) {
-      const decoder = this.ctx ?? (typeof OfflineAudioContext !== 'undefined' ? new OfflineAudioContext(1, 1, SR) : undefined)
-      p = fetch(url)
-        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`${r.status} ${url}`))))
+      const decoder = this.ctx ?? (typeof OfflineAudioContext !== 'undefined' ? new OfflineAudioContext(1, 1, 48000) : undefined)
+      const bytes: Promise<ArrayBuffer> =
+        url === BUILTIN
+          ? import('./cork').then((m) => base64ToBuffer(m.CORK_MP3)) // split out: only loads when used
+          : fetch(url).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`${r.status} ${url}`))))
+      p = bytes
         .then((b) => decoder!.decodeAudioData(b))
         .catch((e) => (console.warn('[react-confetti-cannon] sound', e), null))
         .then((b) => (this.decoded.set(url, b), b))
@@ -218,42 +84,22 @@ export class Sound {
   }
 
   /** One sound per fire (not per cannon), panned to the middle of the cannons. */
-  play(sound: boolean | SoundConfig | undefined, o: PlayOptions) {
+  play(sound: ConfettiConfig['sound'], o: PlayOptions) {
     const s = resolveSound(sound)
     const ctx = this.ctx
     if (!s || !ctx || ctx.state === 'closed') return
     // Bigger bursts are a bit louder.
     const gain = s.volume * o.master * Math.min(1.2, Math.sqrt(Math.max(o.burst, 20) / 100))
     if (gain <= 0) return
-    const custom = s.src.map((u) => this.decoded.get(u)).filter((b): b is AudioBuffer => !!b)
-    if (!custom.length) this.builtins()
-    const pool = custom.length ? custom : this.pops!
+    const pool = s.src.map((u) => this.decoded.get(u)).filter((b): b is AudioBuffer => !!b)
+    if (!pool.length) return
     const buffer = pool[Math.floor(Math.random() * pool.length)]
-    const rate = custom.length ? 0.96 + Math.random() * 0.08 : 0.86 + Math.random() * 0.28
     const pan = o.pans.length ? o.pans.reduce((a, b) => a + b, 0) / o.pans.length : 0
-    const t0 = ctx.currentTime + 0.01
-    this.voice(buffer, rate, gain, pan, t0)
-    if (o.stream > 0 && s.spray && !custom.length) {
-      this.spray ??= toBuffer(synthSpray(SR, 4242))
-      const g = gain * 0.45
-      const end = t0 + o.streamDuration
-      const v = this.voice(this.spray, 0.95 + Math.random() * 0.1, 0, pan, t0 + 0.05, true)
-      v.gain.setValueAtTime(0, t0 + 0.05)
-      v.gain.linearRampToValueAtTime(g, t0 + 0.2)
-      v.gain.setValueAtTime(g, Math.max(t0 + 0.2, end - 0.4))
-      v.gain.linearRampToValueAtTime(0, end + 0.3)
-      v.src.stop(end + 0.35)
-    }
-  }
-
-  private voice(buffer: AudioBuffer, rate: number, gain: number, pan: number, at: number, loop = false) {
-    const ctx = this.ctx!
-    const src = new AudioBufferSourceNode(ctx, { buffer, playbackRate: rate, loop })
+    const src = new AudioBufferSourceNode(ctx, { buffer, playbackRate: 0.96 + Math.random() * 0.08 })
     const g = new GainNode(ctx, { gain })
     const p = new StereoPannerNode(ctx, { pan: Math.max(-1, Math.min(1, pan)) })
     src.connect(g).connect(p).connect(ctx.destination)
     src.onended = () => p.disconnect()
-    src.start(at, loop ? Math.random() * buffer.duration : 0)
-    return { src, gain: g.gain }
+    src.start(ctx.currentTime + 0.01)
   }
 }

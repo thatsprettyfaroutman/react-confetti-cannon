@@ -175,18 +175,26 @@ function styleMatch(cfg: Pick<ResolvedConfig, 'shapes'>): string {
 }
 
 const SOUND_OFF = 'off'
-const SOUND_POP = 'pop (built-in)'
+const SOUND_POP = 'cork (built-in)'
 
-/** Menu key for a sound config. */
-function soundKey(sound: ConfettiConfig['sound']): string {
+type SoundSetting = ConfettiConfig['sound']
+/** The sample URL(s) of a sound setting, or undefined for off / the built-in cork. */
+const srcOf = (sound: SoundSetting): string | string[] | undefined =>
+  typeof sound === 'string' || Array.isArray(sound) ? sound : typeof sound === 'object' ? sound.src : undefined
+const srcKey = (sound: SoundSetting) => JSON.stringify([srcOf(sound)].flat())
+
+/** Menu key for a sound setting. */
+function soundKey(sound: SoundSetting): string {
   if (!sound) return SOUND_OFF
-  const src = typeof sound === 'object' ? sound.src : undefined
-  if (!src) return SOUND_POP
-  const same = (x: ConfettiConfig['sound']) => typeof x === 'object' && JSON.stringify(x.src) === JSON.stringify(src)
-  return Object.entries(choices.sounds).find(([, x]) => same(x))?.[0] ?? 'custom'
+  if (!srcOf(sound)) return SOUND_POP
+  return Object.entries(choices.sounds).find(([, x]) => srcOf(x) && srcKey(x) === srcKey(sound))?.[0] ?? 'custom'
 }
-const soundFor = (key: string): ConfettiConfig['sound'] => (key === SOUND_OFF ? false : key === SOUND_POP ? true : choices.sounds[key])
-const volumeOf = (sound: ConfettiConfig['sound']) => (typeof sound === 'object' ? (sound.volume ?? 0.5) : 0.5)
+const soundFor = (key: string): SoundSetting => (key === SOUND_OFF ? false : key === SOUND_POP ? true : choices.sounds[key])
+const volumeOf = (sound: SoundSetting) => (typeof sound === 'object' && !Array.isArray(sound) ? (sound.volume ?? 0.5) : 0.5)
+const withVolume = (sound: SoundSetting, volume: number): SoundSetting => {
+  const src = srcOf(sound)
+  return src ? { src, volume } : { volume }
+}
 
 // --- code export --------------------------------------------------------------
 
@@ -903,7 +911,7 @@ function EntryControls({
             ))}
           </select>
         </div>
-        <div className="rcc-row" title="Sound on fire (built-in synth, off, or sounds passed to the editor)">
+        <div className="rcc-row" title="Sound on fire (built-in cork, off, or sounds passed to the editor)">
           <span className="rcc-note rcc-grow">Sound</span>
           <select
             className="rcc-select"
@@ -935,7 +943,7 @@ function EntryControls({
             step={0.05}
             value={volumeOf(cfg.sound)}
             changed={volumeOf(cfg.sound) !== volumeOf(base.sound)}
-            onChange={(v) => update({ sound: { ...(typeof cfg.sound === 'object' ? cfg.sound : {}), volume: v } })}
+            onChange={(v) => update({ sound: withVolume(cfg.sound, v) })}
             onCommit={commit}
           />
         )}

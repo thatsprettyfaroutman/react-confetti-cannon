@@ -147,7 +147,7 @@ export class Engine {
       }
       if (cfg.sound) {
         const pans = origins.map((o) => ((o.x / window.innerWidth) * 2 - 1) * 0.7)
-        this.sound.play(cfg.sound, { pans, burst: cfg.burst, stream: cfg.stream, streamDuration: cfg.streamDuration, master: this.options.volume })
+        this.sound.play(cfg.sound, { pans, burst: cfg.burst, master: this.options.volume })
       }
       this.settle(job.group)
       this.start()

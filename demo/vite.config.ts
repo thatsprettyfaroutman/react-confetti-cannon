@@ -6,7 +6,7 @@ import react from '@vitejs/plugin-react'
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url))
 
 // Sounds the celebrate page uses; the rest of public/sfx is left out of its build.
-const CELEBRATE_SFX = ['sfx/cork.mp3', 'sfx/chickens/hen-call-1.mp3', 'sfx/chickens/hen-call-2.mp3', 'sfx/chickens/hen-call-3.mp3']
+const CELEBRATE_SFX = ['sfx/chickens/hen-call-1.mp3', 'sfx/chickens/hen-call-2.mp3', 'sfx/chickens/hen-call-3.mp3']
 
 /** Shareable folder: celebrate.html → index.html, only the sounds it needs. */
 const celebrateFolder = (outDir: string): Plugin => ({
