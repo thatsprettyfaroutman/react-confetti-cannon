@@ -66,8 +66,17 @@ Then press **⌥C** (or the 🎉 button):
 
 - drag a cannon's body to move it, its white tip for angle and power, the yellow knobs for spread (Shift snaps)
 - dotted lines preview where the strongest and weakest pieces will fly
-- tweak counts, sizes, physics, **colours and how much of each**, then hit **F** to fire
+- switch **style** and **sound**, tweak counts, sizes, physics, **colours and how much of each**, then hit **F** to fire
 - **Copy config** gives you a ready-to-paste object
+
+Your own looks and sounds can join the Style and Sound menus:
+
+```tsx
+<ConfettiDevTools
+  styles={{ 'Logo feathers': { shapes: [svg('/feather.svg', { motion: 'feather' })], colors: brandColors } }}
+  sounds={{ Cork: { src: '/sfx/cork.mp3' }, Hen: { src: ['/sfx/bawk-1.mp3', '/sfx/bawk-2.mp3'] } }}
+/>
+```
 
 Edits live in your browser only (localStorage), so dev mode is harmless to leave in production; your visitors never see your experiments. Want it locked anyway? `<ConfettiDevTools param={false} global={false} />`, or mount the editor yourself with `import { ConfettiEditor } from 'react-confetti-cannon/editor'`.
 
