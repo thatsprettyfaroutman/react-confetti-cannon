@@ -70,7 +70,7 @@ export const CSS = /* css */ `
 .rcc-label.rcc-changed { color: var(--rcc-accent); }
 
 .rcc-color input[type='number'] { width: 44px; flex: none; }
-.rcc-color .rcc-range { accent-color: var(--rcc-accent); }
+.rcc-color .rcc-share { width: 42px; flex: none; text-align: right; font-variant-numeric: tabular-nums; }
 .rcc-swatch {
   flex: none;
   width: 22px;
@@ -85,7 +85,7 @@ span.rcc-swatch { cursor: default; }
 .rcc-swatch::-webkit-color-swatch-wrapper { padding: 0; }
 .rcc-swatch::-webkit-color-swatch { border: 0; border-radius: 4px; }
 .rcc-swatch::-moz-color-swatch { border: 0; border-radius: 4px; }
-.rcc-hex { width: 58px; flex: none; font-family: ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; }
+.rcc-hex { font-family: ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; }
 
 .rcc-btn {
   padding: 5px 9px;

@@ -155,7 +155,7 @@ function toCode(cfg: Editable, code: ConfettiConfig | undefined) {
     lines.push(`  size: [${fmt(cfg.size[0])}, ${fmt(cfg.size[1])}],`)
   if (cfg.motion) lines.push(`  motion: '${cfg.motion}',`)
   if (code?.colors || JSON.stringify(cfg.colors) !== JSON.stringify(d.colors)) lines.push(`  colors: ${JSON.stringify(cfg.colors).replace(/"/g, "'").replace(/,/g, ', ')},`)
-  if (cfg.colorWeights?.length) lines.push(`  colorWeights: [${cfg.colors.map((_, j) => fmt(round(cfg.colorWeights![j] ?? 0, 0.1))).join(', ')}],`)
+  if (cfg.colorWeights?.length) lines.push(`  colorWeights: [${cfg.colors.map((_, j) => fmt(cfg.colorWeights![j] ?? 1)).join(', ')}],`)
   const feather = !motions.has('feather') ? [] : FEATHER_FIELDS.filter(({ key }) => cfg.feather[key] !== FEATHER_DEFAULTS[key] || code?.feather?.[key] !== undefined)
   if (feather.length) lines.push(`  feather: { ${feather.map(({ key }) => `${key}: ${fmt(cfg.feather[key])}`).join(', ')} },`)
   lines.push('}')
@@ -538,35 +538,30 @@ const swatchCss = (c: ColorSpec) => {
 }
 const NEW_COLORS = ['#ff8a3d', '#3ddc84', '#ff5fa2', '#7c5cff', '#2ec5ff', '#ffe066']
 
-/** Palette editor: each colour with its share in percent (they always add up to 100). */
+/** Palette editor: each colour gets a weight; its share is weight ÷ total (6, 3, 1 → 60%, 30%, 10%). */
 function Colors({ cfg, update, commit, changed }: { cfg: Editable; update: (p: Partial<Editable>) => void; commit: () => void; changed: boolean }) {
   const colors = cfg.colors
-  const raw = colors.map((_, j) => Math.max(0, cfg.colorWeights?.[j] ?? 1))
-  const total = raw.reduce((a, b) => a + b, 0) || 1
-  const pct = raw.map((w) => (w / total) * 100)
+  const weights = colors.map((_, j) => Math.max(0, cfg.colorWeights?.[j] ?? 1))
+  const total = weights.reduce((a, b) => a + b, 0)
+  const share = (w: number) => (total > 0 ? `${round((w / total) * 100, 0.1)}%` : '–')
 
-  // Set one colour's share; the others keep their proportions and fill the rest.
-  const setPct = (j: number, p: number) => {
-    p = clamp(p, 0, 100)
-    const others = 100 - pct[j]
-    const n = colors.length
-    update({ colorWeights: pct.map((q, k) => round(k === j ? p : others > 0 ? (q * (100 - p)) / others : (100 - p) / Math.max(1, n - 1), 0.1)) })
-  }
-  const setColor = (j: number, c: string) => update({ colors: colors.map((x, k) => (k === j ? c : x)), colorWeights: pct.map((v) => round(v, 0.1)) })
-  const remove = (j: number) => update({ colors: colors.filter((_, k) => k !== j), colorWeights: pct.filter((_, k) => k !== j).map((v) => round(v, 0.1)) })
+  const setWeight = (j: number, w: number) => update({ colorWeights: weights.map((x, k) => (k === j ? Math.max(0, w) : x)) })
+  const setColor = (j: number, c: string) => update({ colors: colors.map((x, k) => (k === j ? c : x)) })
+  const remove = (j: number) =>
+    update({ colors: colors.filter((_, k) => k !== j), colorWeights: cfg.colorWeights && weights.filter((_, k) => k !== j) })
   const add = () => {
     const used = new Set(colors.map((c) => (typeof c === 'string' ? c.toLowerCase() : '')))
     const c = NEW_COLORS.find((x) => !used.has(x)) ?? '#ffffff'
-    const share = 100 / (colors.length + 1)
-    update({ colors: [...colors, c], colorWeights: [...pct.map((v) => round((v * (100 - share)) / 100, 0.1)), round(share, 0.1)] })
+    update({ colors: [...colors, c], colorWeights: cfg.colorWeights && [...weights, 1] })
   }
-  const even = () => update({ colorWeights: undefined })
 
   return (
     <div className="rcc-section">
       <div className="rcc-row">
-        <span className={`rcc-label rcc-grow${changed ? ' rcc-changed' : ''}`}>Colours</span>
-        <button className="rcc-btn" title="Give every colour the same share" disabled={!cfg.colorWeights} onClick={() => (even(), commit())}>
+        <span className={`rcc-label rcc-grow${changed ? ' rcc-changed' : ''}`} title="Each colour's share is its weight ÷ the total">
+          Colours · weight
+        </span>
+        <button className="rcc-btn" title="Same weight for every colour" disabled={!cfg.colorWeights} onClick={() => (update({ colorWeights: undefined }), commit())}>
           Even
         </button>
         <button className="rcc-btn rcc-icon" title="Add colour" onClick={() => (add(), commit())}>
@@ -590,20 +585,9 @@ function Colors({ cfg, update, commit, changed }: { cfg: Editable; update: (p: P
             ) : (
               <span className="rcc-swatch" style={{ background: swatchCss(c) }} title="Gradient / layered colour (edit in code)" />
             )}
-            <span className="rcc-note rcc-hex">{typeof p === 'string' ? p : 'gradient'}</span>
-            <input
-              type="range"
-              className="rcc-range rcc-grow"
-              min={0}
-              max={100}
-              step={0.5}
-              value={pct[j]}
-              onChange={(e) => setPct(j, Number(e.target.value))}
-              onPointerUp={commit}
-              onKeyUp={commit}
-            />
-            <NumberInput value={round(pct[j], 0.1)} step={1} onChange={(v) => setPct(j, v)} onCommit={commit} />
-            <span className="rcc-note">%</span>
+            <span className="rcc-note rcc-hex rcc-grow">{typeof p === 'string' ? p : 'gradient'}</span>
+            <NumberInput value={weights[j]} step={1} onChange={(v) => setWeight(j, v)} onCommit={commit} />
+            <span className="rcc-note rcc-share">{share(weights[j])}</span>
             <button className="rcc-btn rcc-icon" title="Remove colour" disabled={colors.length <= 1} onClick={() => (remove(j), commit())}>
               ✕
             </button>

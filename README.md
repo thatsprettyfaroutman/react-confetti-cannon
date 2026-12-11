@@ -162,11 +162,11 @@ Pieces start on `behind`, hidden by the card, and hop to the top canvas (`'front
 ```ts
 useConfetti({
   colors: ['#ff5f8f', '#ffd43b', '#2ec5ff', { gradient: ['#7c5cff', '#ff9f43'], angle: 45 }],
-  colorWeights: [40, 30, 20, 10], // percentages, or any relative numbers
+  colorWeights: [4, 3, 2, 1], // relative: 40%, 30%, 20%, 10%
 })
 ```
 
-Without `colorWeights` every colour gets an even share. Gradients work anywhere a colour does. In the editor, each colour gets a swatch and a percentage slider.
+Weights are relative: `[6, 3, 1]` means 60%, 30% and 10%. Without `colorWeights` every colour gets an even share. Gradients work anywhere a colour does. In the editor, each colour gets a swatch and a weight, with its percentage worked out for you.
 
 ## 🖼 Bring your own confetti
 
