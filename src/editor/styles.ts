@@ -51,7 +51,7 @@ export const CSS = /* css */ `
 .rcc-field { display: grid; grid-template-columns: 74px 1fr 46px; align-items: center; gap: 8px; }
 .rcc-field > span:first-child { color: var(--rcc-dim); }
 .rcc-field input[type='range'] { width: 100%; accent-color: var(--rcc-accent); }
-.rcc-field input[type='number'] {
+:is(.rcc-field, .rcc-color) input[type='number'] {
   width: 100%;
   padding: 2px 4px;
   font: inherit;
@@ -63,10 +63,29 @@ export const CSS = /* css */ `
   border-radius: 4px;
   -moz-appearance: textfield;
 }
-.rcc-field input[type='number']:hover,
-.rcc-field input[type='number']:focus { border-color: var(--rcc-line); outline: none; }
-.rcc-field input::-webkit-inner-spin-button { display: none; }
+:is(.rcc-field, .rcc-color) input[type='number']:hover,
+:is(.rcc-field, .rcc-color) input[type='number']:focus { border-color: var(--rcc-line); outline: none; }
+:is(.rcc-field, .rcc-color) input::-webkit-inner-spin-button { display: none; }
 .rcc-field.rcc-changed > span:first-child { color: var(--rcc-accent); }
+.rcc-label.rcc-changed { color: var(--rcc-accent); }
+
+.rcc-color input[type='number'] { width: 44px; flex: none; }
+.rcc-color .rcc-range { accent-color: var(--rcc-accent); }
+.rcc-swatch {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  background: none;
+  border: 1px solid var(--rcc-line);
+  border-radius: 5px;
+  cursor: pointer;
+}
+span.rcc-swatch { cursor: default; }
+.rcc-swatch::-webkit-color-swatch-wrapper { padding: 0; }
+.rcc-swatch::-webkit-color-swatch { border: 0; border-radius: 4px; }
+.rcc-swatch::-moz-color-swatch { border: 0; border-radius: 4px; }
+.rcc-hex { width: 58px; flex: none; font-family: ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; }
 
 .rcc-btn {
   padding: 5px 9px;

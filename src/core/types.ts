@@ -74,6 +74,11 @@ export interface ConfettiConfig {
   shapes?: Shape[]
   /** Global palette. Shapes may override with their own `colors`. */
   colors?: ColorSpec[]
+  /**
+   * How much of each palette colour, in the same order as `colors`: percentages
+   * or any relative numbers (`[50, 30, 20]`). Default: even.
+   */
+  colorWeights?: number[]
   /** Size range in CSS px (longest side of the piece). */
   size?: [number, number]
   /** Viewport-heights per second². */
@@ -116,7 +121,8 @@ export interface ConfettiConfig {
   sound?: boolean | SoundConfig
 }
 
-export type ResolvedConfig = Required<Omit<ConfettiConfig, 'feather' | 'motion' | 'layer'>> & {
+export type ResolvedConfig = Required<Omit<ConfettiConfig, 'feather' | 'motion' | 'layer' | 'colorWeights'>> & {
+  colorWeights?: number[]
   feather: Required<FeatherConfig>
   motion?: Motion
   layer?: ConfettiConfig['layer']

@@ -61,6 +61,8 @@ interface Group {
 interface PoolShape {
   weight: number
   sprites: number[]
+  /** Cumulative colour weights (normalised to 1), or null for an even pick. */
+  cum: number[] | null
   feather: boolean
   scale: number
 }
@@ -130,6 +132,7 @@ export class Engine {
     if (cfg.delay > 0) await new Promise((r) => setTimeout(r, cfg.delay * 1000))
 
     this.mount()
+    this.raise()
     this.updateDpr()
     const job = this.prepare(cfg, opts.anchor)
 
@@ -260,10 +263,40 @@ export class Engine {
       pointerEvents: 'none',
       zIndex: String(this.options.zIndex),
       display: 'none',
+      // Neutralise popover UA styles for when the canvas joins the top layer (see raise()).
+      margin: '0',
+      padding: '0',
+      border: '0',
+      background: 'transparent',
+      overflow: 'visible',
+      maxWidth: 'none',
+      maxHeight: 'none',
     })
     document.body.appendChild(c)
     this.front = { id: 0, canvas: c, ctx: c.getContext('2d')!, ox: 0, oy: 0, alpha: 1 }
     this.targets[0] = this.front
+  }
+
+  /**
+   * Native modal <dialog>s and popovers render in the browser's top layer, above
+   * any z-index. While one is open, the canvas joins the top layer too (as a
+   * manual popover, re-shown on every fire so it lands above the newest one).
+   * Otherwise it stays a plain fixed canvas, under the editor.
+   */
+  private raise() {
+    const c = this.canvas!
+    if (typeof c.showPopover !== 'function') return
+    let top = false
+    try {
+      top = !!document.querySelector(':modal, :popover-open:not([data-confetti-cannon])')
+    } catch {
+      // :modal / :popover-open unsupported: no top layer to worry about either.
+    }
+    if (c.matches(':popover-open')) c.hidePopover()
+    if (top) {
+      c.popover = 'manual'
+      c.showPopover()
+    } else c.removeAttribute('popover')
   }
 
   private updateDpr() {
@@ -314,6 +347,7 @@ export class Engine {
     if (this.raf) cancelAnimationFrame(this.raf)
     this.raf = 0
     window.removeEventListener('resize', this.onResize)
+    if (this.canvas?.matches(':popover-open')) this.canvas.hidePopover()
     // Release the backing stores while idle.
     for (const c of [this.canvas, ...[...this.layers.values()].map((t) => t.canvas)]) {
       if (!c) continue
@@ -332,7 +366,9 @@ export class Engine {
       const motion = cfg.motion ?? shape.motion
       const sprites = colors.map((color) => atlas.get(shape, color, px * shape.scale, motion))
       totalWeight += shape.weight
-      return { weight: shape.weight, sprites, feather: motion === 'feather', scale: shape.scale }
+      // colorWeights line up with the global palette; shapes with their own colours pick evenly.
+      const w = shape.tintable && !shape.colors ? cfg.colorWeights : undefined
+      return { weight: shape.weight, sprites, cum: cumulative(w, sprites.length), feather: motion === 'feather', scale: shape.scale }
     })
     const idOf = (name: string) => (name === 'front' ? 0 : (this.layers.get(name)?.id ?? 0))
     const l = cfg.layer
@@ -370,7 +406,7 @@ export class Engine {
     const vx = Math.sin(a) * speed
     const vy = -Math.cos(a) * speed
     const size = rand(cfg.size[0], cfg.size[1]) * shape.scale
-    const sprite = shape.sprites[(Math.random() * shape.sprites.length) | 0]
+    const sprite = shape.sprites[pickIndex(shape.cum, shape.sprites.length)]
 
     d[b + P.X] = o.x + vx * preRoll
     d[b + P.Y] = o.y + vy * preRoll
@@ -551,6 +587,21 @@ function stepTumble(d: Float32Array, b: number, dt: number) {
   d[b + P.PHASE] = phase + d[b + P.FREQ] * dt
   d[b + P.ROT] += d[b + P.VROT] * dt
   d[b + P.FLIP] += d[b + P.VFLIP] * dt
+}
+
+/** Running totals of `weights` (missing entries count as 1, negatives as 0), normalised to end at 1. */
+function cumulative(weights: number[] | undefined, n: number): number[] | null {
+  if (!weights?.length || n < 2) return null
+  let sum = 0
+  const out = Array.from({ length: n }, (_, i) => (sum += Math.max(0, weights[i] ?? 1)))
+  return sum > 0 ? out.map((v) => v / sum) : null
+}
+
+function pickIndex(cum: number[] | null, n: number) {
+  if (!cum) return (Math.random() * n) | 0
+  const r = Math.random()
+  for (let i = 0; i < n; i++) if (r < cum[i]) return i
+  return n - 1
 }
 
 export function anchorRect(anchor: Anchor): { left: number; top: number; width: number; height: number } {

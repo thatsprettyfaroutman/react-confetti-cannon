@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { defaults, FEATHER_DEFAULTS, resolveConfig } from '../core/defaults'
 import { anchorRect, type PreviewPath } from '../core/engine'
 import { engine, mergeConfig, registry, type RegistryEntry } from '../core/registry'
-import type { Cannon, ConfettiConfig, FeatherConfig, ResolvedConfig } from '../core/types'
+import type { Cannon, ColorSpec, ConfettiConfig, FeatherConfig, Paint, ResolvedConfig } from '../core/types'
 import { PHYSICS_LABELS, physics, type PhysicsName } from '../presets/physics'
 import { CSS } from './styles'
 
@@ -32,7 +32,7 @@ const PREFIX = 'react-confetti-cannon:'
 const PX_PER_POWER = 40
 
 type NumKey = 'burst' | 'stream' | 'streamDuration' | 'gravity' | 'drag' | 'flutter' | 'spin' | 'powerVariance' | 'lifetime'
-type Editable = Pick<ResolvedConfig, NumKey | 'cannons' | 'size' | 'feather' | 'motion'> & Partial<Pick<ResolvedConfig, 'shapes'>>
+type Editable = Pick<ResolvedConfig, NumKey | 'cannons' | 'size' | 'feather' | 'motion' | 'colors' | 'colorWeights'> & Partial<Pick<ResolvedConfig, 'shapes'>>
 type FeatherKey = keyof FeatherConfig
 
 const NUM_FIELDS: { key: NumKey; label: string; min: number; max: number; step: number }[] = [
@@ -154,6 +154,8 @@ function toCode(cfg: Editable, code: ConfettiConfig | undefined) {
   if (cfg.size[0] !== d.size[0] || cfg.size[1] !== d.size[1] || code?.size)
     lines.push(`  size: [${fmt(cfg.size[0])}, ${fmt(cfg.size[1])}],`)
   if (cfg.motion) lines.push(`  motion: '${cfg.motion}',`)
+  if (code?.colors || JSON.stringify(cfg.colors) !== JSON.stringify(d.colors)) lines.push(`  colors: ${JSON.stringify(cfg.colors).replace(/"/g, "'").replace(/,/g, ', ')},`)
+  if (cfg.colorWeights?.length) lines.push(`  colorWeights: [${cfg.colors.map((_, j) => fmt(round(cfg.colorWeights![j] ?? 0, 0.1))).join(', ')}],`)
   const feather = !motions.has('feather') ? [] : FEATHER_FIELDS.filter(({ key }) => cfg.feather[key] !== FEATHER_DEFAULTS[key] || code?.feather?.[key] !== undefined)
   if (feather.length) lines.push(`  feather: { ${feather.map(({ key }) => `${key}: ${fmt(cfg.feather[key])}`).join(', ')} },`)
   lines.push('}')
@@ -500,6 +502,93 @@ function Stage({ name, entry, autoFire }: { name: string; entry: RegistryEntry; 
 
 // --- panel ----------------------------------------------------------------------
 
+// --- colours -------------------------------------------------------------------
+
+const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i
+const hex6 = (c: string) => (c.length === 4 ? `#${[...c.slice(1)].map((ch) => ch + ch).join('')}` : c).toLowerCase()
+const firstPaint = (c: ColorSpec): Paint => (Array.isArray(c) ? c[0] : c)
+const swatchCss = (c: ColorSpec) => {
+  const p = firstPaint(c)
+  return typeof p === 'string' ? p : `linear-gradient(${90 + (p.angle ?? 0)}deg, ${p.gradient.join(', ')})`
+}
+const NEW_COLORS = ['#ff8a3d', '#3ddc84', '#ff5fa2', '#7c5cff', '#2ec5ff', '#ffe066']
+
+/** Palette editor: each colour with its share in percent (they always add up to 100). */
+function Colors({ cfg, update, commit, changed }: { cfg: Editable; update: (p: Partial<Editable>) => void; commit: () => void; changed: boolean }) {
+  const colors = cfg.colors
+  const raw = colors.map((_, j) => Math.max(0, cfg.colorWeights?.[j] ?? 1))
+  const total = raw.reduce((a, b) => a + b, 0) || 1
+  const pct = raw.map((w) => (w / total) * 100)
+
+  // Set one colour's share; the others keep their proportions and fill the rest.
+  const setPct = (j: number, p: number) => {
+    p = clamp(p, 0, 100)
+    const others = 100 - pct[j]
+    const n = colors.length
+    update({ colorWeights: pct.map((q, k) => round(k === j ? p : others > 0 ? (q * (100 - p)) / others : (100 - p) / Math.max(1, n - 1), 0.1)) })
+  }
+  const setColor = (j: number, c: string) => update({ colors: colors.map((x, k) => (k === j ? c : x)), colorWeights: pct.map((v) => round(v, 0.1)) })
+  const remove = (j: number) => update({ colors: colors.filter((_, k) => k !== j), colorWeights: pct.filter((_, k) => k !== j).map((v) => round(v, 0.1)) })
+  const add = () => {
+    const used = new Set(colors.map((c) => (typeof c === 'string' ? c.toLowerCase() : '')))
+    const c = NEW_COLORS.find((x) => !used.has(x)) ?? '#ffffff'
+    const share = 100 / (colors.length + 1)
+    update({ colors: [...colors, c], colorWeights: [...pct.map((v) => round((v * (100 - share)) / 100, 0.1)), round(share, 0.1)] })
+  }
+  const even = () => update({ colorWeights: undefined })
+
+  return (
+    <div className="rcc-section">
+      <div className="rcc-row">
+        <span className={`rcc-label rcc-grow${changed ? ' rcc-changed' : ''}`}>Colours</span>
+        <button className="rcc-btn" title="Give every colour the same share" disabled={!cfg.colorWeights} onClick={() => (even(), commit())}>
+          Even
+        </button>
+        <button className="rcc-btn rcc-icon" title="Add colour" onClick={() => (add(), commit())}>
+          ＋
+        </button>
+      </div>
+      {colors.map((c, j) => {
+        const p = firstPaint(c)
+        const editable = typeof p === 'string' && HEX.test(p) && !Array.isArray(c)
+        return (
+          <div key={j} className="rcc-row rcc-color">
+            {editable ? (
+              <input
+                type="color"
+                className="rcc-swatch"
+                value={hex6(p as string)}
+                onChange={(e) => setColor(j, e.target.value)}
+                onBlur={commit}
+                title="Pick a colour"
+              />
+            ) : (
+              <span className="rcc-swatch" style={{ background: swatchCss(c) }} title="Gradient / layered colour (edit in code)" />
+            )}
+            <span className="rcc-note rcc-hex">{typeof p === 'string' ? p : 'gradient'}</span>
+            <input
+              type="range"
+              className="rcc-range rcc-grow"
+              min={0}
+              max={100}
+              step={0.5}
+              value={pct[j]}
+              onChange={(e) => setPct(j, Number(e.target.value))}
+              onPointerUp={commit}
+              onKeyUp={commit}
+            />
+            <NumberInput value={round(pct[j], 0.1)} step={1} onChange={(v) => setPct(j, v)} onCommit={commit} />
+            <span className="rcc-note">%</span>
+            <button className="rcc-btn rcc-icon" title="Remove colour" disabled={colors.length <= 1} onClick={() => (remove(j), commit())}>
+              ✕
+            </button>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 function NumberInput({ value, step, onChange, onCommit }: { value: number; step: number; onChange: (v: number) => void; onCommit: () => void }) {
   const [draft, setDraft] = useState<string>()
   return (
@@ -749,6 +838,8 @@ function EntryControls({
           onCommit={commit}
         />
       </div>
+
+      <Colors cfg={cfg} update={update} commit={commit} changed={JSON.stringify([cfg.colors, cfg.colorWeights]) !== JSON.stringify([base.colors, base.colorWeights])} />
 
       <div className="rcc-section">
         <span className="rcc-label">Physics</span>
