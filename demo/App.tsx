@@ -13,6 +13,27 @@ const STYLES: Record<string, { label: string; config: ConfettiConfig }> = {
   emoji: { label: 'Emoji', config: styles.emoji },
 }
 
+// CC0 samples from Freesound & co (demo/public/sfx/CREDITS.md), vs the built-in synth.
+const sfx = (...names: string[]) => ({ src: names.map((n) => `${import.meta.env.BASE_URL}sfx/${n}.mp3`) })
+const SOUNDS: Record<string, { label: string; group?: string; sound: ConfettiConfig['sound'] }> = {
+  synth: { label: 'Synth popper (built-in)', sound: true },
+  off: { label: 'Off', sound: false },
+  'party-popper': { label: 'Party popper', group: 'Pops', sound: sfx('party-popper') },
+  'balloon-pop': { label: 'Balloon pop', group: 'Pops', sound: sfx('balloon-pop') },
+  cork: { label: 'Champagne cork', group: 'Pops', sound: sfx('cork') },
+  'confetti-pop': { label: 'Confetti pop', group: 'Pops', sound: sfx('confetti-pop') },
+  pop: { label: 'Pop', group: 'Pops', sound: sfx('pop') },
+  plop: { label: 'Plop', group: 'Pops', sound: sfx('plop') },
+  pops: { label: 'Mixed pops', group: 'Pops', sound: sfx('party-popper', 'balloon-pop', 'cork', 'plop') },
+  'chicken-cluck': { label: 'Cluck', group: 'Chickens', sound: sfx('chicken-cluck') },
+  'chicken-alarm': { label: 'Alarm call', group: 'Chickens', sound: sfx('chicken-alarm') },
+  'chicken-squawk': { label: 'Cartoon squawk', group: 'Chickens', sound: sfx('chicken-squawk') },
+  'chicken-angry': { label: 'Angry chicken', group: 'Chickens', sound: sfx('chicken-angry') },
+  rooster: { label: 'Rooster', group: 'Chickens', sound: sfx('rooster') },
+  chickens: { label: 'Flock (mixed)', group: 'Chickens', sound: sfx('chicken-cluck', 'chicken-alarm', 'chicken-squawk', 'chicken-angry') },
+}
+const soundGroups = [...new Set(Object.values(SOUNDS).map((s) => s.group))]
+
 const CORNERS: Cannon[] = [
   { x: 0.04, y: 1, angle: 28, spread: 36, power: 4 },
   { x: 0.96, y: 1, angle: -28, spread: 36, power: 4 },
@@ -44,8 +65,8 @@ export function App() {
   // Default: the winner (SafetyWing feathers + paper physics), when the brand SVG is present.
   const [styleKey, setStyleKey] = useStored<string>('style', brandStyle ? 'brand' : 'confetti', (v) => v in STYLES)
   const [physicsKey, setPhysicsKey] = useStored<PhysicsName>('physics', 'paper', (v) => v in physics)
-  const [soundKey, setSoundKey] = useStored<'on' | 'off'>('sound', 'on', (v) => v === 'on' || v === 'off')
-  const style = { ...STYLES[styleKey].config, sound: soundKey === 'on' }
+  const [soundKey, setSoundKey] = useStored<string>('sound', 'synth', (v) => v in SOUNDS)
+  const style = { ...STYLES[styleKey].config, sound: SOUNDS[soundKey].sound }
   const phys = physics[physicsKey]
 
   const main = useConfetti({ ...style, ...phys, cannons: CORNERS }, { name: 'main' })
@@ -87,15 +108,33 @@ export function App() {
               ))}
             </select>
           </label>
+          <label className="field">
+            <span>Sound</span>
+            <select value={soundKey} onChange={(e) => setSoundKey(e.target.value)}>
+              {soundGroups.map((g) => {
+                const opts = Object.entries(SOUNDS)
+                  .filter(([, s]) => s.group === g)
+                  .map(([k, s]) => (
+                    <option key={k} value={k}>
+                      {s.label}
+                    </option>
+                  ))
+                return g ? (
+                  <optgroup key={g} label={g}>
+                    {opts}
+                  </optgroup>
+                ) : (
+                  opts
+                )
+              })}
+            </select>
+          </label>
           <div className="actions">
             <button className="cta" onClick={() => main.fire()}>
               Fire
             </button>
             <button className="ghost" title="3000 pieces at once" onClick={() => stress.fire()}>
               Stress ×3000
-            </button>
-            <button className="ghost" title="Synthesised party-popper sound" onClick={() => setSoundKey(soundKey === 'on' ? 'off' : 'on')}>
-              {soundKey === 'on' ? '🔊 Sound' : '🔇 Muted'}
             </button>
           </div>
         </section>

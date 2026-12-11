@@ -23,7 +23,7 @@ h1 { margin: 0; font-size: 28px; letter-spacing: -0.02em; }
 kbd { padding: 1px 5px; font: 12px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 4px; background: rgba(255,255,255,0.06); }
 
 .controls {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px;
   padding: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 16px;
 }
 .field { display: flex; flex-direction: column; gap: 6px; }

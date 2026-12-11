@@ -232,8 +232,10 @@ export class Sound {
       const pool = custom.length ? custom : this.pops!
       const buffer = pool[Math.floor(Math.random() * pool.length)]
       const rate = custom.length ? 0.96 + Math.random() * 0.08 : 0.86 + Math.random() * 0.28
-      // Several cannons go off as a quick flam rather than one stacked click.
-      this.voice(buffer, rate, gain, o.pans[i], t0 + (n > 1 ? Math.random() * 0.035 : 0))
+      // Several cannons go off as a quick flam rather than one stacked click
+      // (longer samples spread wider, so copies don't phase into a flanger).
+      const spread = custom.length ? Math.min(0.12, buffer.duration * 0.1) : 0.035
+      this.voice(buffer, rate, gain, o.pans[i], t0 + (n > 1 ? Math.random() * spread : 0))
     }
     if (o.stream > 0 && s.spray && !custom.length) {
       this.spray ??= toBuffer(synthSpray(SR, 4242))
