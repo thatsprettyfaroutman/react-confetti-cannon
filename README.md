@@ -181,12 +181,12 @@ Shape options: `weight` (spawn probability), `scale`, `colors`, `motion: 'tumble
 
 ### Sound
 
-Off by default. `sound: true` plays a synthesised party popper (crack, thump, air, paper crackle; no audio files), panned by where each cannon sits on screen, with a paper hiss while a `stream` sprays. Every shot is a little different.
+Off by default. `sound: true` plays a synthesised party popper (crack, thump, air, paper crackle; no audio files), once per fire, panned to where the cannons sit on screen, with a paper hiss while a `stream` sprays. Every shot is a little different.
 
 ```ts
 useConfetti({ sound: true })
 useConfetti({ sound: { volume: 0.3 } })
-useConfetti({ sound: { src: ['/sfx/pop-1.mp3', '/sfx/pop-2.mp3'] } }) // your own samples, one picked per cannon
+useConfetti({ sound: { src: ['/sfx/pop-1.mp3', '/sfx/pop-2.mp3'] } }) // your own samples, one picked at random per fire
 configure({ volume: 0 }) // global mute (e.g. a site-wide sound toggle)
 ```
 

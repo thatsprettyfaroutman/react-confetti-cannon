@@ -154,7 +154,7 @@ export const resolveSound = (s: boolean | SoundConfig | undefined): Resolved | n
 }
 
 export interface PlayOptions {
-  /** -1 … 1 per cannon (screen position). */
+  /** -1 … 1 per cannon (screen position); the sound is panned to their average. */
   pans: number[]
   burst: number
   stream: number
@@ -217,31 +217,27 @@ export class Sound {
     return p
   }
 
+  /** One sound per fire (not per cannon), panned to the middle of the cannons. */
   play(sound: boolean | SoundConfig | undefined, o: PlayOptions) {
     const s = resolveSound(sound)
     const ctx = this.ctx
     if (!s || !ctx || ctx.state === 'closed') return
-    // Bigger bursts are a bit louder; several cannons share the loudness.
-    const n = o.pans.length
-    const gain = (s.volume * o.master * Math.min(1.2, Math.sqrt(Math.max(o.burst, 20) / 100))) / Math.sqrt(Math.max(1, n))
+    // Bigger bursts are a bit louder.
+    const gain = s.volume * o.master * Math.min(1.2, Math.sqrt(Math.max(o.burst, 20) / 100))
     if (gain <= 0) return
     const custom = s.src.map((u) => this.decoded.get(u)).filter((b): b is AudioBuffer => !!b)
     if (!custom.length) this.builtins()
+    const pool = custom.length ? custom : this.pops!
+    const buffer = pool[Math.floor(Math.random() * pool.length)]
+    const rate = custom.length ? 0.96 + Math.random() * 0.08 : 0.86 + Math.random() * 0.28
+    const pan = o.pans.length ? o.pans.reduce((a, b) => a + b, 0) / o.pans.length : 0
     const t0 = ctx.currentTime + 0.01
-    for (let i = 0; i < n; i++) {
-      const pool = custom.length ? custom : this.pops!
-      const buffer = pool[Math.floor(Math.random() * pool.length)]
-      const rate = custom.length ? 0.96 + Math.random() * 0.08 : 0.86 + Math.random() * 0.28
-      // Several cannons go off as a quick flam rather than one stacked click
-      // (longer samples spread wider, so copies don't phase into a flanger).
-      const spread = custom.length ? Math.min(0.12, buffer.duration * 0.1) : 0.035
-      this.voice(buffer, rate, gain, o.pans[i], t0 + (n > 1 ? Math.random() * spread : 0))
-    }
+    this.voice(buffer, rate, gain, pan, t0)
     if (o.stream > 0 && s.spray && !custom.length) {
       this.spray ??= toBuffer(synthSpray(SR, 4242))
-      const g = gain * Math.sqrt(Math.max(1, n)) * 0.45
+      const g = gain * 0.45
       const end = t0 + o.streamDuration
-      const v = this.voice(this.spray, 0.95 + Math.random() * 0.1, 0, o.pans.reduce((a, b) => a + b, 0) / n, t0 + 0.05, true)
+      const v = this.voice(this.spray, 0.95 + Math.random() * 0.1, 0, pan, t0 + 0.05, true)
       v.gain.setValueAtTime(0, t0 + 0.05)
       v.gain.linearRampToValueAtTime(g, t0 + 0.2)
       v.gain.setValueAtTime(g, Math.max(t0 + 0.2, end - 0.4))

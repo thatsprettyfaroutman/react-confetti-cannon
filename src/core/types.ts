@@ -44,7 +44,7 @@ export interface FeatherConfig {
 export interface SoundConfig {
   /** 0–1. Default 0.5. */
   volume?: number
-  /** Your own sample URL(s) instead of the built-in pop; one is picked at random per cannon. */
+  /** Your own sample URL(s) instead of the built-in pop; one is picked at random per fire. */
   src?: string | string[]
   /** Soft paper hiss while `stream` sprays (built-in sound only). Default true. */
   spray?: boolean
