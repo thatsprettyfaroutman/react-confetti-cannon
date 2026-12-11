@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { DEFAULT_COLORS, defaults, FEATHER_DEFAULTS, resolveConfig } from '../core/defaults'
-import { anchorRect, type PreviewPath } from '../core/engine'
+import { anchorRect, minPowerOf, type PreviewPath } from '../core/engine'
 import { engine, mergeConfig, registry, type RegistryEntry } from '../core/registry'
 import type { Cannon, ColorSpec, ConfettiConfig, FeatherConfig, Paint, ResolvedConfig } from '../core/types'
 import { PHYSICS_LABELS, physics, type PhysicsName } from '../presets/physics'
@@ -67,7 +67,6 @@ const NUM_FIELDS: { key: NumKey; label: string; min: number; max: number; step: 
   { key: 'drag', label: 'Drag', min: 0, max: 12, step: 0.05 },
   { key: 'flutter', label: 'Flutter', min: 0, max: 4, step: 0.05 },
   { key: 'spin', label: 'Spin', min: 0, max: 4, step: 0.05 },
-  { key: 'powerVariance', label: 'Power var', min: 0, max: 1, step: 0.01 },
   { key: 'lifetime', label: 'Lifetime', min: 1, max: 30, step: 0.5 },
 ]
 
@@ -87,12 +86,13 @@ const FEATHER_FIELDS: { key: FeatherKey; label: string; min: number; max: number
   { key: 'jet', label: 'Jet', min: 0, max: 0.6, step: 0.01, hint: 'How long the cannon blast carries feathers, s' },
 ]
 
-const CANNON_FIELDS: { key: keyof Cannon; label: string; min: number; max: number; step: number }[] = [
+const CANNON_FIELDS: { key: keyof Cannon & string; label: string; min: number; max: number; step: number }[] = [
   { key: 'x', label: 'X', min: 0, max: 1, step: 0.001 },
   { key: 'y', label: 'Y', min: 0, max: 1, step: 0.001 },
   { key: 'angle', label: 'Angle', min: -180, max: 180, step: 0.5 },
   { key: 'spread', label: 'Spread', min: 0, max: 360, step: 1 },
-  { key: 'power', label: 'Power', min: 0, max: 10, step: 0.05 },
+  { key: 'power', label: 'Power max', min: 0, max: 10, step: 0.05 },
+  { key: 'minPower', label: 'Power min', min: 0, max: 10, step: 0.05 },
 ]
 
 const round = (v: number, step = 0.001) => {
@@ -206,7 +206,8 @@ function toCode(cfg: Editable, code: ConfettiConfig | undefined, override?: Over
   else if (style) lines.push(`  // style: '${style}' (shapes from your editor \`styles\`)`)
   lines.push('  cannons: [')
   for (const c of cfg.cannons) {
-    lines.push(`    { x: ${fmt(c.x)}, y: ${fmt(c.y)}, angle: ${fmt(c.angle)}, spread: ${fmt(c.spread)}, power: ${fmt(c.power)} },`)
+    const min = round(minPowerOf(c, cfg.powerVariance), 0.05)
+    lines.push(`    { x: ${fmt(c.x)}, y: ${fmt(c.y)}, angle: ${fmt(c.angle)}, spread: ${fmt(c.spread)}, power: ${fmt(c.power)}, minPower: ${fmt(min)} },`)
   }
   lines.push('  ],')
   const motions = new Set((cfg.shapes ?? []).map((s) => cfg.motion ?? s.motion))
@@ -420,7 +421,7 @@ function measure(entry: RegistryEntry): Box {
 
 const toPoints = (p: PreviewPath) => p.points.map((q) => `${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(' ')
 
-type DragKind = { kind: 'move' } | { kind: 'tip' } | { kind: 'spread'; side: 1 | -1 }
+type DragKind = { kind: 'move' } | { kind: 'tip' } | { kind: 'min' } | { kind: 'spread'; side: 1 | -1 }
 
 function Stage({ name, entry, autoFire }: { name: string; entry: RegistryEntry; autoFire: boolean }) {
   const { cfg, code, override, update } = useEditable(name, entry)
@@ -464,7 +465,14 @@ function Stage({ name, entry, autoFire }: { name: string; entry: RegistryEntry; 
     let angle = Math.atan2(dx, -dy) / DEG
     if (d.kind === 'tip') {
       if (e.shiftKey) angle = Math.round(angle / 15) * 15
-      setCannon(d.i, { angle: round(angle, 0.5), power: round(clamp(Math.hypot(dx, dy) / PX_PER_POWER, 0, 20), 0.05) })
+      const power = round(clamp(Math.hypot(dx, dy) / PX_PER_POWER, 0, 20), 0.05)
+      // Keep the slowest pieces at the same speed unless max drops below it.
+      const minPower = Math.min(power, minPowerOf(c, cfg.powerVariance))
+      setCannon(d.i, { angle: round(angle, 0.5), power, minPower: round(minPower, 0.05) })
+    } else if (d.kind === 'min') {
+      // Distance along the aim line, so the angle never changes here.
+      const along = dx * dir(c.angle).x + dy * dir(c.angle).y
+      setCannon(d.i, { minPower: round(clamp(along / PX_PER_POWER, 0, c.power), 0.05) })
     } else {
       let diff = (((angle - c.angle) % 360) + 540) % 360 - 180
       diff *= d.side
@@ -480,8 +488,6 @@ function Stage({ name, entry, autoFire }: { name: string; entry: RegistryEntry; 
 
   const handlers = { onPointerMove: move, onPointerUp: up, onPointerCancel: up }
   const merged = mergeConfig(code, override)
-  const minPower = 1 - cfg.powerVariance
-  const powers = minPower < 0.98 ? [1, minPower] : [1]
 
   return (
     <svg className="rcc-svg">
@@ -512,8 +518,11 @@ function Stage({ name, entry, autoFire }: { name: string; entry: RegistryEntry; 
             ? `M ${o.x - L} ${o.y} a ${L} ${L} 0 1 0 ${2 * L} 0 a ${L} ${L} 0 1 0 ${-2 * L} 0`
             : `M ${o.x} ${o.y} L ${p1.x} ${p1.y} A ${L} ${L} 0 ${c.spread > 180 ? 1 : 0} 1 ${p2.x} ${p2.y} Z`
         const active = i === current
+        const minP = minPowerOf(c, cfg.powerVariance)
+        const lo = c.power > 0 ? minP / c.power : 1
+        const minTip = { x: o.x + dir(c.angle).x * minP * PX_PER_POWER, y: o.y + dir(c.angle).y * minP * PX_PER_POWER }
         // Same simulation as the real thing, minus randomness and air currents.
-        const paths = active ? engine().preview(merged, c, o, powers) : []
+        const paths = active ? engine().preview(merged, c, o, lo < 0.98 ? [1, lo] : [1]) : []
         const edges = active
           ? [a1, a2].flatMap((a) => engine().preview({ ...merged, shapes: cfg.shapes.slice(0, 1) }, { ...c, angle: a }, o, [1]))
           : []
@@ -564,7 +573,21 @@ function Stage({ name, entry, autoFire }: { name: string; entry: RegistryEntry; 
                 <title>Spread {fmt(c.spread)}° (drag)</title>
               </circle>
             ))}
-            {/* tip: angle + power */}
+            {/* min power: slowest pieces */}
+            <circle
+              className="rcc-hit"
+              cx={minTip.x}
+              cy={minTip.y}
+              r={6}
+              fill="rgba(16,18,28,0.9)"
+              stroke="var(--rcc-handle)"
+              strokeWidth={2}
+              onPointerDown={down(i, { kind: 'min' })}
+              {...handlers}
+            >
+              <title>Min power {fmt(minP)}: slowest pieces (drag along the aim)</title>
+            </circle>
+            {/* tip: angle + max power */}
             <circle
               className="rcc-hit"
               cx={tip.x}
@@ -575,7 +598,7 @@ function Stage({ name, entry, autoFire }: { name: string; entry: RegistryEntry; 
               onPointerDown={down(i, { kind: 'tip' })}
               {...handlers}
             >
-              <title>Angle {fmt(c.angle)}°, power {fmt(c.power)} (drag, shift snaps 15°)</title>
+              <title>Angle {fmt(c.angle)}°, max power {fmt(c.power)} (drag, shift snaps 15°)</title>
             </circle>
             {/* body: position */}
             <g className="rcc-hit" onPointerDown={down(i, { kind: 'move' })} {...handlers}>
@@ -853,16 +876,26 @@ function EntryControls({
           </button>
         </div>
         {cannon &&
-          CANNON_FIELDS.map((f) => (
-            <Field
-              key={f.key}
-              label={f.label} min={f.min} max={f.max} step={f.step}
-              value={cannon[f.key]}
-              changed={!baseCannon || baseCannon[f.key] !== cannon[f.key]}
-              onChange={(v) => update({ cannons: cfg.cannons.map((c, j) => (j === i ? { ...c, [f.key]: v } : c)) })}
-              onCommit={commit}
-            />
-          ))}
+          CANNON_FIELDS.map((f) => {
+            // minPower may be implicit (from powerVariance); show what it really is.
+            const get = (c: Cannon) => (f.key === 'minPower' ? minPowerOf(c, cfg.powerVariance) : (c[f.key] as number))
+            const set = (c: Cannon, v: number): Cannon =>
+              f.key === 'power'
+                ? { ...c, power: v, minPower: Math.min(v, minPowerOf(c, cfg.powerVariance)) }
+                : f.key === 'minPower'
+                  ? { ...c, minPower: Math.min(v, c.power) }
+                  : { ...c, [f.key]: v }
+            return (
+              <Field
+                key={f.key}
+                label={f.label} min={f.min} max={f.max} step={f.step}
+                value={get(cannon)}
+                changed={!baseCannon || get(baseCannon) !== get(cannon)}
+                onChange={(v) => update({ cannons: cfg.cannons.map((c, j) => (j === i ? set(c, v) : c)) })}
+                onCommit={commit}
+              />
+            )
+          })}
         <span className="rcc-note">Drag the handles on the page. Shift snaps.</span>
       </div>
 

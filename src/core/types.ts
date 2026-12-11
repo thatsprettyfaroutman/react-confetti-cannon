@@ -57,8 +57,13 @@ export interface Cannon {
   angle: number
   /** Width of the firing cone in degrees. */
   spread: number
-  /** Launch speed in viewport-heights per second. */
+  /** Launch speed of the fastest pieces, in viewport-heights per second. */
   power: number
+  /**
+   * Launch speed of the slowest pieces (same units). Each piece gets a random
+   * speed between `minPower` and `power`. Default: `power × (1 − powerVariance)`.
+   */
+  minPower?: number
 }
 
 export interface ConfettiConfig {
@@ -87,7 +92,7 @@ export interface ConfettiConfig {
   flutter?: number
   /** Spin / flip speed multiplier. */
   spin?: number
-  /** How much launch speed varies piece to piece (0 = all the same, 1 = 0–100%). */
+  /** For cannons without `minPower`: how much launch speed varies (0 = all the same, 1 = 0–100%). */
   powerVariance?: number
   /** Seconds before a piece fades out, even if it is still on screen. */
   lifetime?: number

@@ -402,7 +402,7 @@ export class Engine {
     }
     const b = pool.n++ * S
     const a = (cannon.angle + rand(-0.5, 0.5) * cannon.spread) * DEG
-    const speed = cannon.power * vh * (1 - Math.random() * cfg.powerVariance)
+    const speed = rand(minPowerOf(cannon, cfg.powerVariance), cannon.power) * vh
     const vx = Math.sin(a) * speed
     const vy = -Math.cos(a) * speed
     const size = rand(cfg.size[0], cfg.size[1]) * shape.scale
@@ -603,6 +603,9 @@ function pickIndex(cum: number[] | null, n: number) {
   for (let i = 0; i < n; i++) if (r < cum[i]) return i
   return n - 1
 }
+
+/** Slowest launch speed of a cannon: its `minPower`, or derived from `powerVariance`. Never above `power`. */
+export const minPowerOf = (c: Cannon, powerVariance: number) => Math.min(c.power, Math.max(0, c.minPower ?? c.power * (1 - powerVariance)))
 
 export function anchorRect(anchor: Anchor): { left: number; top: number; width: number; height: number } {
   const a = typeof anchor === 'function' ? anchor() : anchor
