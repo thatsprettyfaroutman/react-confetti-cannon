@@ -3,6 +3,7 @@ import { ConfettiLayer, PHYSICS_LABELS, physics, stats, styles, useConfetti, typ
 import { ConfettiEditor } from '../src/editor'
 import { BEHIND } from './cannons'
 import { brandColorsStyle, brandStyle } from './feathers'
+import { ModalDemo } from './ModalDemo'
 
 const STYLES: Record<string, { label: string; config: ConfettiConfig }> = {
   ...(brandStyle ? { brand: { label: 'SafetyWing feathers', config: brandStyle } } : {}),
@@ -152,6 +153,12 @@ export function App() {
           <button className="cta" onClick={() => hero.fire()}>
             Celebrate
           </button>
+        </section>
+
+        <section className="card">
+          <strong>In a modal</strong>
+          <p>A Radix Dialog with cannons anchored to it: confetti rises behind the modal and falls in front.</p>
+          <ModalDemo config={{ ...style, ...phys }} />
         </section>
 
         <section className="card">

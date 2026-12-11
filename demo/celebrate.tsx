@@ -2,7 +2,7 @@
 // Champagne cork every time, except every 5th click: a hen.
 import { StrictMode, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ConfettiLayer, physics, preload, styles, useConfetti, type ConfettiConfig, type SoundConfig } from '../src'
+import { ConfettiDevTools, ConfettiLayer, physics, preload, styles, useConfetti, type ConfettiConfig, type SoundConfig } from '../src'
 import { BEHIND } from './cannons'
 import { brandStyle } from './feathers'
 import './demo.css'
@@ -25,7 +25,7 @@ const CONFIG: ConfettiConfig = {
 function Celebrate() {
   const cardRef = useRef<HTMLElement>(null)
   const clicks = useRef(0)
-  const { fire } = useConfetti(CONFIG, { anchor: cardRef })
+  const { fire } = useConfetti(CONFIG, { name: 'celebrate', anchor: cardRef })
 
   // Fetch + decode the hen up front so the 5th click isn't late.
   useEffect(() => void preload({ ...CONFIG, sound: HEN }), [])
@@ -45,6 +45,8 @@ function Celebrate() {
           Celebrate
         </button>
       </section>
+      {/* ?confetti in the URL (or confetti.edit() in the console) opens the editor. */}
+      <ConfettiDevTools />
     </main>
   )
 }
