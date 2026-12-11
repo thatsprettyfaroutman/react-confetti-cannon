@@ -88,6 +88,27 @@ export function App() {
     { ...style, ...phys, cannons: BEHIND, burst: 164, layer: { rise: 'behind', fall: 'front' } },
     { name: 'behind the card', anchor: heroRef },
   )
+
+  // 🚗 Drive-by: the card sways while its cannons stream; anchored streams follow it every frame.
+  const [driving, setDriving] = useState(false)
+  useEffect(() => {
+    const el = heroRef.current
+    if (!driving || !el) return
+    const sway = el.animate([{ transform: 'translateX(-160px)' }, { transform: 'translateX(160px)' }], {
+      duration: 2400,
+      iterations: Infinity,
+      direction: 'alternate',
+      easing: 'ease-in-out',
+      composite: 'add',
+    })
+    const shoot = () => void hero.fire({ burst: 12, stream: 160, streamDuration: 2.4, sound: false })
+    shoot()
+    const t = setInterval(shoot, 2400)
+    return () => {
+      sway.cancel()
+      clearInterval(t)
+    }
+  }, [driving, hero])
   const stress = useConfetti({ ...style, ...phys, cannons: STRESS, burst: 1500, stream: 0 }, { name: 'stress' })
 
   return (
@@ -148,6 +169,9 @@ export function App() {
             </button>
             <button className="ghost" title="3000 pieces at once" onClick={() => stress.fire()}>
               Stress ×3000
+            </button>
+            <button className={`ghost${driving ? ' on' : ''}`} title="Sway the card while it streams confetti" onClick={() => setDriving(!driving)}>
+              {driving ? '🛑 Stop' : '🚗 Drive-by'}
             </button>
           </div>
         </section>

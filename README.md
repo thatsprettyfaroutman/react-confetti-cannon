@@ -120,6 +120,10 @@ const { fire } = useConfetti(
 
 `anchor` takes a ref, an element, a CSS selector, or a function returning an element or a `DOMRect`.
 
+Because a stream re-aims every frame, its cannons ride along with a moving element. Drive-by confetti:
+
+![A card sways left and right while confetti streams out from behind it](https://raw.githubusercontent.com/thatsprettyfaroutman/react-confetti-cannon/master/docs/driveby.gif)
+
 No ref handy? Put the selector in the config instead, where it also wins over the hook's `anchor`:
 
 ```tsx
@@ -308,7 +312,7 @@ v1 is a complete rewrite. The `<Confetti launchPoints … />` component is gone;
 ```sh
 pnpm dev      # demo + editor at http://localhost:5181
 pnpm build
-pnpm gif      # re-record docs/confetti.gif (needs pnpm dev running)
+pnpm gif      # re-record docs/confetti.gif (needs pnpm dev running); SCENE=driveby pnpm gif → docs/driveby.gif
 pnpm sim      # headless feather flight metrics
 pnpm strobe   # stroboscopic PNG of simulated feathers, e.g. pnpm strobe 'panels=swing=2;swing=5'
 ```
