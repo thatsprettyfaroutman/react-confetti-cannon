@@ -21,7 +21,6 @@ All CC0 (public domain): free to use, modify and redistribute, no attribution re
 | chickens/bwack.mp3 | "Bwack" by Preacher13, https://freesound.org/people/Preacher13/sounds/673255/ |
 | chickens/cackle-1..2.mp3 | cut from "Chicken Cackling" by Jofae, https://freesound.org/people/Jofae/sounds/353252/ |
 | chickens/chick-1..2.mp3 | cut from "Chick chirping" by jsbarrett, https://freesound.org/people/jsbarrett/sounds/200331/ |
-| chickens/hen.mp3 | "Chicken" by D4XX, https://freesound.org/people/D4XX/sounds/607245/ |
 | chickens/hen-call-1..3.mp3 | cut from "chicken sounds" by goataamericannovel, https://freesound.org/people/goataamericannovel/sounds/725918/ |
 | chickens/rooster-crow.mp3 | "Rooster Crow 1" by BenjaminNelan, https://freesound.org/people/BenjaminNelan/sounds/435508/ |
 | chickens/cockadoodledoo.mp3 | "Cock-a-doodle-doo" by cocoricosound, https://freesound.org/people/cocoricosound/sounds/208021/ |
