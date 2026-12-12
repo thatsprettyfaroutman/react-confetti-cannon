@@ -119,6 +119,11 @@ export function App() {
           <p className="lead">
             Pick a style and physics, fire. Press <kbd>⌥C</kbd> (or the 🎉 button) for the editor.
           </p>
+          <p className="links">
+            <a href="https://github.com/thatsprettyfaroutman/react-confetti-cannon">GitHub</a>
+            <a href="https://www.npmjs.com/package/react-confetti-cannon">npm</a>
+            <code>npm i react-confetti-cannon</code>
+          </p>
         </header>
 
         <section className="controls">

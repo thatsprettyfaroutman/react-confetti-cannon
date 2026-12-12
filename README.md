@@ -5,6 +5,8 @@
 [![npm](https://img.shields.io/npm/v/react-confetti-cannon?color=ff5f8f&label=npm)](https://www.npmjs.com/package/react-confetti-cannon)
 ![zero dependencies](https://img.shields.io/badge/dependencies-0-7c5cff)
 
+**[▶ Play with the live demo](https://thatsprettyfaroutman.github.io/react-confetti-cannon/)** (press ⌥C for the editor)
+
 ![Paper confetti bursting from behind a card and raining down in front of it](https://raw.githubusercontent.com/thatsprettyfaroutman/react-confetti-cannon/master/docs/confetti.gif)
 
 ## ✨ What's in the box
@@ -63,6 +65,9 @@ It renders nothing and loads nothing until you ask for it:
 - or in the browser console: **`confetti.edit()`**, `confetti.off()`, `confetti.list()`, `confetti.fire('signup')`
 
 Then press **⌥C** (or the 🎉 button):
+
+![The editor: dragging a cannon's aim updates the predicted arcs, then it fires](https://raw.githubusercontent.com/thatsprettyfaroutman/react-confetti-cannon/master/docs/editor.gif)
+
 
 - drag a cannon's body to move it, its white tip for angle and max power, the hollow dot for min power, the yellow knobs for spread (Shift snaps)
 - **📍 Attach** the cannons to any element on the page by clicking it
@@ -312,7 +317,7 @@ v1 is a complete rewrite. The `<Confetti launchPoints … />` component is gone;
 ```sh
 pnpm dev      # demo + editor at http://localhost:5181
 pnpm build
-pnpm gif      # re-record docs/confetti.gif (needs pnpm dev running); SCENE=driveby pnpm gif → docs/driveby.gif
+pnpm gif      # re-record docs/confetti.gif (needs pnpm dev running); SCENE=driveby|editor pnpm gif for the others
 pnpm sim      # headless feather flight metrics
 pnpm strobe   # stroboscopic PNG of simulated feathers, e.g. pnpm strobe 'panels=swing=2;swing=5'
 ```

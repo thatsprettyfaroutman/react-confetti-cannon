@@ -66,8 +66,9 @@
     "party",
     "feathers"
   ],
-  "homepage": "https://github.com/thatsprettyfaroutman/react-confetti-cannon#readme",
+  "homepage": "https://thatsprettyfaroutman.github.io/react-confetti-cannon/",
   "bugs": {
     "url": "https://github.com/thatsprettyfaroutman/react-confetti-cannon/issues"
-  }
+  },
+  "packageManager": "pnpm@8.15.8"
 }

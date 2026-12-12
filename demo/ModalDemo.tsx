@@ -1,4 +1,4 @@
-// A Radix Dialog (like safetywing-company's modals) with cannons anchored to it:
+// A Radix Dialog with cannons anchored to it:
 // pieces rise from behind the modal, then fall in front of it.
 import * as Dialog from '@radix-ui/react-dialog'
 import { useEffect, useRef, useState } from 'react'
