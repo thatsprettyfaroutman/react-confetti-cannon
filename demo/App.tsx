@@ -107,6 +107,7 @@ export function App() {
     return () => {
       sway.cancel()
       clearInterval(t)
+      hero.stop() // the stream ends here; what's already flying lands
     }
   }, [driving, hero])
   const stress = useConfetti({ ...style, ...phys, cannons: STRESS, burst: 1500, stream: 0 }, { name: 'stress' })

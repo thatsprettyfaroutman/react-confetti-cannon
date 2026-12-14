@@ -72,6 +72,8 @@ interface Job {
   group: number
   cfg: ResolvedConfig
   anchor: Anchor
+  /** `FireOptions.key`, for stop(key). */
+  key: unknown
   /** Viewport height at fire time; power/gravity are relative to it. */
   vh: number
   pool: PoolShape[]
@@ -100,6 +102,8 @@ export class Engine {
   private atlas?: Atlas
   private pool = new P.Pool()
   private streams: Stream[] = []
+  /** Fires still loading or waiting out their delay; stop()/clear() cancel them. */
+  private pending = new Set<{ key: unknown; cancelled: boolean }>()
   private groups = new Map<number, Group>()
   private nextGroup = 1
   private raf = 0
@@ -128,17 +132,33 @@ export class Engine {
     // Synchronously, while we're still inside the click: autoplay rules.
     if (cfg.sound && this.options.volume > 0) this.sound.unlock()
 
-    await Promise.all([...cfg.shapes.map((s) => s.load?.()), this.sound.load(cfg.sound)])
-    if (cfg.delay > 0) await new Promise((r) => setTimeout(r, cfg.delay * 1000))
+    const ticket = { key: opts.key, cancelled: false }
+    this.pending.add(ticket)
+    try {
+      await Promise.all([...cfg.shapes.map((s) => s.load?.()), this.sound.load(cfg.sound)])
+      if (cfg.delay > 0) await new Promise((r) => setTimeout(r, cfg.delay * 1000))
+    } finally {
+      this.pending.delete(ticket)
+    }
+    if (ticket.cancelled) return
+
+    // An anchor that's gone (removed, hidden, nothing matches) fires nothing,
+    // rather than firing relative to the whole screen.
+    const anchor = cfg.anchor ?? opts.anchor
+    const box = anchorBox(anchor)
+    if (!box) {
+      console.warn('[react-confetti-cannon] anchor not found (removed, hidden or no match), nothing fired:', anchor)
+      return
+    }
 
     this.mount()
     this.raise()
     this.updateDpr()
-    const job = this.prepare(cfg, cfg.anchor ?? opts.anchor)
+    const job = this.prepare(cfg, anchor, opts.key)
 
     return new Promise<void>((resolve) => {
       this.groups.set(job.group, { alive: 0, emitting: cfg.stream > 0 ? 1 : 0, resolve })
-      const origins = this.origins(job)
+      const origins = this.origins(job, box)!
       for (let c = 0; c < cfg.cannons.length; c++) {
         for (let i = 0; i < cfg.burst; i++) this.spawn(job, cfg.cannons[c], origins[c], Math.random() * 0.016)
       }
@@ -163,13 +183,25 @@ export class Engine {
     this.prepare(cfg, null)
   }
 
-  /** Remove every piece immediately. Pending fire() promises resolve. */
+  /**
+   * Stop launching: running streams end, and fires still waiting on their
+   * `delay` are cancelled. Pieces already in the air keep flying and fall
+   * as usual. With a key, only fires made with that `FireOptions.key` stop.
+   */
+  stop(key?: unknown) {
+    const match = (k: unknown) => key === undefined || k === key
+    for (const t of this.pending) if (match(t.key)) t.cancelled = true
+    for (let s = this.streams.length - 1; s >= 0; s--) if (match(this.streams[s].job.key)) this.endStream(s)
+  }
+
+  /** Remove every piece immediately (and cancel pending fires). Pending fire() promises resolve. */
   clear() {
+    for (const t of this.pending) t.cancelled = true
     this.pool.n = 0
     this.streams.length = 0
     for (const g of this.groups.values()) g.resolve()
     this.groups.clear()
-    this.stop()
+    this.sleep()
   }
 
   stats(): ConfettiStats {
@@ -343,7 +375,8 @@ export class Engine {
     this.raf = requestAnimationFrame(this.tick)
   }
 
-  private stop() {
+  /** Stop the frame loop and hide the canvases (nothing left to animate). */
+  private sleep() {
     if (this.raf) cancelAnimationFrame(this.raf)
     this.raf = 0
     window.removeEventListener('resize', this.onResize)
@@ -357,7 +390,7 @@ export class Engine {
     }
   }
 
-  private prepare(cfg: ResolvedConfig, anchor: Anchor): Job {
+  private prepare(cfg: ResolvedConfig, anchor: Anchor, key?: unknown): Job {
     const atlas = (this.atlas ??= new Atlas())
     const px = cfg.size[1] * this.dpr
     let totalWeight = 0
@@ -375,13 +408,21 @@ export class Engine {
     const rise = typeof l === 'string' ? idOf(l) : l ? idOf(l.rise) : 0
     let fall = typeof l === 'object' && l ? idOf(l.fall) : -1
     if (fall === rise) fall = -1
-    return { group: this.nextGroup++, cfg, anchor, vh: window.innerHeight, pool, totalWeight, rise, fall }
+    return { group: this.nextGroup++, cfg, anchor, key, vh: window.innerHeight, pool, totalWeight, rise, fall }
   }
 
-  /** Viewport position of each cannon right now (anchors can move/scroll). */
-  private origins(job: Job): { x: number; y: number }[] {
-    const box = anchorRect(job.anchor)
+  /** Viewport position of each cannon right now (anchors can move/scroll); null once the anchor is gone. */
+  private origins(job: Job, box = anchorBox(job.anchor)): { x: number; y: number }[] | null {
+    if (!box) return null
     return job.cfg.cannons.map((c) => ({ x: box.left + c.x * box.width, y: box.top + c.y * box.height }))
+  }
+
+  private endStream(s: number) {
+    const st = this.streams[s]
+    this.streams.splice(s, 1)
+    const g = this.groups.get(st.job.group)
+    if (g) g.emitting--
+    this.settle(st.job.group)
   }
 
   private spawn(job: Job, cannon: Cannon, o: { x: number; y: number }, preRoll: number) {
@@ -461,7 +502,7 @@ export class Engine {
     this.stepAndDraw(dt)
 
     this.frameMs = performance.now() - t0
-    if (this.pool.n === 0 && this.streams.length === 0) this.stop()
+    if (this.pool.n === 0 && this.streams.length === 0) this.sleep()
     else this.raf = requestAnimationFrame(this.tick)
   }
 
@@ -474,17 +515,17 @@ export class Engine {
       st.left -= count
       if (count > 0) {
         const origins = this.origins(st.job)
+        // Anchor gone (e.g. its modal closed): the stream ends, pieces in flight keep falling.
+        if (!origins) {
+          this.endStream(s)
+          continue
+        }
         const cannons = st.job.cfg.cannons
         while (count-- > 0) {
           for (let c = 0; c < cannons.length; c++) this.spawn(st.job, cannons[c], origins[c], Math.random() * dt)
         }
       }
-      if (st.left <= 0) {
-        this.streams.splice(s, 1)
-        const g = this.groups.get(st.job.group)
-        if (g) g.emitting--
-        this.settle(st.job.group)
-      }
+      if (st.left <= 0) this.endStream(s)
     }
   }
 
@@ -614,9 +655,25 @@ export function anchorTarget(anchor: Anchor): Element | DOMRect | null | undefin
   return a
 }
 
-export function anchorRect(anchor: Anchor): { left: number; top: number; width: number; height: number } {
+type Box = { left: number; top: number; width: number; height: number }
+const viewportBox = (): Box => ({ left: 0, top: 0, width: window.innerWidth, height: window.innerHeight })
+
+/**
+ * The anchor's box in viewport pixels right now. No anchor (or `'viewport'`)
+ * is the viewport. `null` means the anchor is gone: the element was removed
+ * or is `display: none`, the selector matches nothing, the function returned
+ * nothing.
+ */
+export function anchorBox(anchor: Anchor): Box | null {
+  if (anchor == null || anchor === 'viewport') return viewportBox()
   const a = anchorTarget(anchor)
-  if (a && 'getBoundingClientRect' in a) return a.getBoundingClientRect()
-  if (a) return a
-  return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }
+  if (!a) return null
+  if (!('getBoundingClientRect' in a)) return a // a DOMRect
+  if (!a.isConnected) return null
+  const r = a.getBoundingClientRect()
+  if (r.width === 0 && r.height === 0 && a.getClientRects().length === 0) return null // not rendered
+  return r
 }
+
+/** Like anchorBox, but falls back to the viewport (for the editor's overlay). */
+export const anchorRect = (anchor: Anchor): Box => anchorBox(anchor) ?? viewportBox()

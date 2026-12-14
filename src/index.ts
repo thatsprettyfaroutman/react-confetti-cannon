@@ -19,6 +19,12 @@ export const fire = (config?: ConfettiConfig, options?: FireOptions) => engine()
 /** Bake sprites (and load images) ahead of time. */
 export const preload = (config?: ConfettiConfig) => engine().preload(config)
 
+/**
+ * Stop launching: streams end (and fires waiting on `delay` are cancelled), while
+ * pieces in flight keep falling. Pass a `key` to stop only fires made with `{ key }`.
+ */
+export const stop = (key?: unknown) => engine().stop(key)
+
 /** Remove all confetti immediately. */
 export const clear = () => engine().clear()
 

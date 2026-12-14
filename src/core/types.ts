@@ -145,11 +145,18 @@ export type ResolvedConfig = Required<Omit<ConfettiConfig, 'feather' | 'motion' 
 /**
  * Something cannons can be positioned relative to: an element, a CSS selector
  * (`'#signup'`, or `'viewport'`), or a function returning an element or a rect.
+ * No anchor means the viewport.
+ *
+ * Once an anchor is gone (element removed or `display: none`, selector matches
+ * nothing, function returns nothing), it never falls back to the viewport: a
+ * fire does nothing, and a running stream ends while its pieces keep falling.
  */
 export type Anchor = Element | string | null | undefined | (() => Element | DOMRect | null | undefined)
 
 export interface FireOptions {
   anchor?: Anchor
+  /** Tag this fire so `stop(key)` can end its stream without touching others. */
+  key?: unknown
 }
 
 export interface ShapeOptions {

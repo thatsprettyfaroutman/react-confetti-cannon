@@ -129,6 +129,19 @@ Because a stream re-aims every frame, its cannons ride along with a moving eleme
 
 ![A card sways left and right while confetti streams out from behind it](https://raw.githubusercontent.com/thatsprettyfaroutman/react-confetti-cannon/master/docs/driveby.gif)
 
+When the anchor goes away (the element unmounts or turns `display: none`, the selector stops matching), the stream ends there and the pieces already in the air finish their fall. Confetti never jumps to the whole screen instead. A fire whose anchor is missing from the start does nothing and warns in the console.
+
+To end a stream yourself, call `stop()`. It only stops that hook's streams; everything in flight keeps falling:
+
+```tsx
+const { fire, stop } = useConfetti({ stream: 160, streamDuration: 10, cannons }, { anchor: ref })
+useEffect(() => {
+  if (!driving) return
+  fire()
+  return stop
+}, [driving, fire, stop])
+```
+
 No ref handy? Put the selector in the config instead, where it also wins over the hook's `anchor`:
 
 ```tsx
@@ -294,6 +307,7 @@ The cork is "Champagne Cork" by [KenRT](https://freesound.org/people/KenRT/sound
 ## 🧰 Odds and ends
 
 - `preload(config)` bakes sprites and loads images and sounds ahead of time (the hook does this when the browser is idle)
+- `stop()` ends every running stream but lets the pieces in flight land; outside React, tag fires with `fire(config, { key: 'party' })` and end just those with `stop('party')`
 - `clear()` sweeps everything away instantly
 - `stats()` gives live piece count, fps and frame time, handy for a perf HUD
 - `configure({ zIndex, maxParticles, maxDpr, volume })` sets global options
