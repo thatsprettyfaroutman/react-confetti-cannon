@@ -110,6 +110,7 @@ const { fire } = useConfetti({ ...styles.pastel, ...physics.floaty, cannons })
 | `spread` | width of the firing cone, in degrees                                      |
 | `power`  | launch speed of the fastest pieces, in viewport-heights per second (scales with the screen) |
 | `minPower` | launch speed of the slowest pieces; each piece gets a random speed in between (default `power × (1 − powerVariance)`) |
+| `clip`   | a shape on the anchor that hides this cannon's pieces while they're inside it (see [Party poppers](#-party-poppers)) |
 
 ### Attach cannons to an element
 
@@ -181,6 +182,26 @@ useEffect(() => {
 ```
 
 Native `<dialog>` modals live in the browser's top layer, above every z-index. While one is open, the confetti canvas quietly joins the top layer too, so it still flies over your modal.
+
+### 🎉 Party poppers
+
+Got a picture of a party popper? Put the cannon deep inside it and give it a `clip`: the popper's outline, as SVG path data. The cannon's pieces stay hidden while they're inside the shape, cut cleanly along its edge, so they burst out of the popper's mouth:
+
+```tsx
+const POPPER = {
+  path: 'M167 306 L215 388 … Z M152 325 A70 29 -38.5 1 0 43 413 A70 29 -38.5 1 0 152 325 Z', // body, then the mouth as a hole
+  viewBox: [864, 1152], // the image's own pixel size
+  fillRule: 'evenodd', // so the mouth subpath is a hole
+} as const
+
+const imgRef = useRef<HTMLImageElement>(null)
+const { fire } = useConfetti(
+  { cannons: [{ x: 0.227, y: 0.423, angle: -40.5, spread: 30, power: 2.4, clip: POPPER }] },
+  { anchor: imgRef },
+)
+```
+
+The path is stretched onto the anchor's box every frame (like `preserveAspectRatio="none"`), so it follows the image through layout, scrolling, transforms and animations. Trace it in the image's own pixels and set `viewBox` to the image's size; an SVG-style `[minX, minY, width, height]` works too. `fillRule` is `'nonzero'` by default, as in SVG. The clip works on any canvas, the top one or a `<ConfettiLayer>`, and it's skipped when the anchor is the viewport or gone. The editor outlines the shape on the selected cannon, so you can line the cannon up inside it.
 
 ## 🃏 Behind the card, then in front
 

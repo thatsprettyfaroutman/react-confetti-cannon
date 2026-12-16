@@ -3,7 +3,7 @@ import { resolveConfig } from './defaults'
 import { featherTransform, initFeather, stepFeather, type FeatherMeta } from './feather'
 import * as P from './pool'
 import { Sound } from './sound'
-import type { Anchor, Cannon, ConfettiConfig, FireOptions, ResolvedConfig } from './types'
+import type { Anchor, Cannon, CannonClip, ConfettiConfig, FireOptions, ResolvedConfig } from './types'
 
 export interface EngineOptions {
   /** CSS z-index of the shared canvas. */
@@ -74,6 +74,8 @@ interface Job {
   anchor: Anchor
   /** `FireOptions.key`, for stop(key). */
   key: unknown
+  /** Clip slot id per cannon (-1 = no clip). */
+  clips: number[]
   /** Viewport height at fire time; power/gravity are relative to it. */
   vh: number
   pool: PoolShape[]
@@ -81,6 +83,29 @@ interface Job {
   /** Layer target ids: where pieces start, and where they move once falling (-1 = stay). */
   rise: number
   fall: number
+}
+
+/** A cannon's `clip`, ready to draw, for as long as its fire has pieces. */
+interface ClipSlot {
+  group: number
+  anchor: Anchor
+  path: Path2D
+  rule: CanvasFillRule
+  vx: number
+  vy: number
+  vw: number
+  vh: number
+  /** The anchor's box, measured once per frame (null = gone: draw unclipped). */
+  frame: number
+  box: Box | null
+}
+
+/** Something pieces can be drawn into: a Target, or the scratch canvas for clipped pieces. */
+interface Surface {
+  ctx: CanvasRenderingContext2D
+  ox: number
+  oy: number
+  alpha: number
 }
 
 interface Stream {
@@ -116,6 +141,14 @@ export class Engine {
   private fps = 0
   private reducedMotion?: MediaQueryList
   private m = new Float32Array(7)
+  /** Transform of the last drawn piece (device px), for the clipped pass's bounds. */
+  private lastM = new Float64Array(6)
+  private clips = new Map<number, ClipSlot>()
+  private nextClip = 0
+  private frame = 0
+  /** Clipped pieces deferred this frame: pool offset, alpha, pairs. */
+  private deferred: number[] = []
+  private scratch?: Surface & { canvas: HTMLCanvasElement }
   private sound = new Sound()
 
   /** Fire confetti. Resolves when the last piece of this fire is gone. */
@@ -155,12 +188,13 @@ export class Engine {
     this.raise()
     this.updateDpr()
     const job = this.prepare(cfg, anchor, opts.key)
+    job.clips = cfg.cannons.map((c) => this.addClip(job, c.clip))
 
     return new Promise<void>((resolve) => {
       this.groups.set(job.group, { alive: 0, emitting: cfg.stream > 0 ? 1 : 0, resolve })
       const origins = this.origins(job, box)!
       for (let c = 0; c < cfg.cannons.length; c++) {
-        for (let i = 0; i < cfg.burst; i++) this.spawn(job, cfg.cannons[c], origins[c], Math.random() * 0.016)
+        for (let i = 0; i < cfg.burst; i++) this.spawn(job, c, origins[c], Math.random() * 0.016)
       }
       if (cfg.stream > 0) {
         this.streams.push({ job, rate: cfg.stream / Math.max(0.001, cfg.streamDuration), left: cfg.stream, carry: 0 })
@@ -201,6 +235,7 @@ export class Engine {
     this.streams.length = 0
     for (const g of this.groups.values()) g.resolve()
     this.groups.clear()
+    this.clips.clear()
     this.sleep()
   }
 
@@ -388,6 +423,10 @@ export class Engine {
       c.height = 0
       c.style.display = 'none'
     }
+    if (this.scratch) {
+      this.scratch.canvas.width = this.scratch.canvas.height = 0
+      this.scratch.alpha = 1
+    }
   }
 
   private prepare(cfg: ResolvedConfig, anchor: Anchor, key?: unknown): Job {
@@ -408,7 +447,7 @@ export class Engine {
     const rise = typeof l === 'string' ? idOf(l) : l ? idOf(l.rise) : 0
     let fall = typeof l === 'object' && l ? idOf(l.fall) : -1
     if (fall === rise) fall = -1
-    return { group: this.nextGroup++, cfg, anchor, key, vh: window.innerHeight, pool, totalWeight, rise, fall }
+    return { group: this.nextGroup++, cfg, anchor, key, clips: [], vh: window.innerHeight, pool, totalWeight, rise, fall }
   }
 
   /** Viewport position of each cannon right now (anchors can move/scroll); null once the anchor is gone. */
@@ -425,7 +464,8 @@ export class Engine {
     this.settle(st.job.group)
   }
 
-  private spawn(job: Job, cannon: Cannon, o: { x: number; y: number }, preRoll: number) {
+  private spawn(job: Job, c: number, o: { x: number; y: number }, preRoll: number) {
+    const cannon = job.cfg.cannons[c]
     const pool = this.pool
     if (pool.n >= this.options.maxParticles) return
     pool.ensure(pool.n + 1)
@@ -460,6 +500,7 @@ export class Engine {
     d[b + P.GROUP] = job.group
     d[b + P.LAYER] = job.rise
     d[b + P.LNEXT] = job.fall
+    d[b + P.CLIP] = job.clips[c] ?? -1
     d[b + P.GRAV] = cfg.gravity * vh
 
     if (shape.feather) {
@@ -485,8 +526,35 @@ export class Engine {
     const g = this.groups.get(id)
     if (g && g.alive <= 0 && g.emitting <= 0) {
       this.groups.delete(id)
+      for (const [k, slot] of this.clips) if (slot.group === id) this.clips.delete(k)
       g.resolve()
     }
+  }
+
+  /** A slot for a cannon's clip, or -1 (no clip, viewport anchor, no Path2D, bad viewBox). */
+  private addClip(job: Job, clip: CannonClip | undefined): number {
+    if (!clip || job.anchor == null || job.anchor === 'viewport' || typeof Path2D === 'undefined') return -1
+    const vb = clipViewBox(clip)
+    if (!vb) {
+      console.warn('[react-confetti-cannon] clip ignored: viewBox needs a positive width and height', clip.viewBox)
+      return -1
+    }
+    const id = this.nextClip++
+    const [vx, vy, vw, vh] = vb
+    const path = new Path2D(clip.path)
+    this.clips.set(id, { group: job.group, anchor: job.anchor, path, rule: clip.fillRule ?? 'nonzero', vx, vy, vw, vh, frame: -1, box: null })
+    return id
+  }
+
+  /** The clip's anchor box this frame, or null when the clip doesn't apply right now. */
+  private clipBox(id: number): Box | null {
+    const s = this.clips.get(id)
+    if (!s) return null
+    if (s.frame !== this.frame) {
+      s.frame = this.frame
+      s.box = anchorBox(s.anchor)
+    }
+    return s.box
   }
 
   private tick = (now: number) => {
@@ -496,6 +564,7 @@ export class Engine {
     // Clamp so a hitch or a background tab means slow-mo, not a teleport.
     const dt = Math.min(0.05, Math.max(0, raw))
     this.last = now
+    this.frame++
     if (this.needsResize) this.resize()
 
     this.emit(dt)
@@ -522,7 +591,7 @@ export class Engine {
         }
         const cannons = st.job.cfg.cannons
         while (count-- > 0) {
-          for (let c = 0; c < cannons.length; c++) this.spawn(st.job, cannons[c], origins[c], Math.random() * dt)
+          for (let c = 0; c < cannons.length; c++) this.spawn(st.job, c, origins[c], Math.random() * dt)
         }
       }
       if (st.left <= 0) this.endStream(s)
@@ -532,12 +601,9 @@ export class Engine {
   private stepAndDraw(dt: number) {
     const pool = this.pool
     const d = pool.d
-    const atlas = this.atlas!.canvas
-    const sprites = this.atlas!.sprites
-    const dpr = this.dpr
     const w = this.w
     const h = this.h
-    const m = this.m
+    const deferred = this.deferred
 
     const front = this.front!
     const targets = this.targets
@@ -585,33 +651,143 @@ export class Engine {
       // Off-screen (e.g. still rising above the top): simulate, don't draw.
       if (y < -size || y > h + size || x < -size || x > w + size) continue
 
-      const t = targets[d[o + P.LAYER]] ?? front
-      const ctx = t.ctx
-      const ox = t.ox * dpr
-      const oy = t.oy * dpr
       const a = age > life - FADE ? Math.max(0, (life - age) / FADE) : 1
-      if (a !== t.alpha) ctx.globalAlpha = t.alpha = a
-
-      const sp = sprites[d[o + P.SPRITE]]
-      const cells = sp.cells
-      let k: number
-      if (feather) {
-        featherTransform(d, o, sp.uw * size, sp.uh * size, d[o + P.AGE], dpr, m)
-        ctx.setTransform(m[0], m[1], m[2], m[3], m[4] - ox, m[5] - oy)
-        k = m[6] * 2
-      } else {
-        const fs = Math.cos(d[o + P.FLIP])
-        const r = d[o + P.ROT]
-        const c = Math.cos(r)
-        const s = Math.sin(r)
-        const sx = fs * sp.uw * size * dpr
-        const sy = sp.uh * size * dpr
-        ctx.setTransform(c * sx, s * sx, -s * sy, c * sy, x * dpr - ox, y * dpr - oy)
-        k = fs >= 0 ? 0 : 2
+      // Pieces of a cannon with a clip get their own pass, below.
+      const clip = d[o + P.CLIP]
+      if (clip >= 0 && this.clipBox(clip)) {
+        deferred.push(o, a)
+        continue
       }
-      ctx.drawImage(atlas, cells[k], cells[k + 1], sp.sw, sp.sh, -0.5, -0.5, 1, 1)
+      this.drawPiece(targets[d[o + P.LAYER]] ?? front, o, a)
     }
     pool.n = out
+    if (deferred.length) this.drawClipped()
+  }
+
+  /** Draw the piece at pool offset `o` (also leaves its transform in lastM). */
+  private drawPiece(t: Surface, o: number, a: number) {
+    const d = this.pool.d
+    const dpr = this.dpr
+    const ctx = t.ctx
+    const ox = t.ox * dpr
+    const oy = t.oy * dpr
+    if (a !== t.alpha) ctx.globalAlpha = t.alpha = a
+
+    const sp = this.atlas!.sprites[d[o + P.SPRITE]]
+    const cells = sp.cells
+    const size = d[o + P.SIZE]
+    const L = this.lastM
+    let k: number
+    if (d[o + P.MODE] === 1) {
+      const m = this.m
+      featherTransform(d, o, sp.uw * size, sp.uh * size, d[o + P.AGE], dpr, m)
+      L[0] = m[0]
+      L[1] = m[1]
+      L[2] = m[2]
+      L[3] = m[3]
+      L[4] = m[4] - ox
+      L[5] = m[5] - oy
+      k = m[6] * 2
+    } else {
+      const fs = Math.cos(d[o + P.FLIP])
+      const r = d[o + P.ROT]
+      const c = Math.cos(r)
+      const s = Math.sin(r)
+      const sx = fs * sp.uw * size * dpr
+      const sy = sp.uh * size * dpr
+      L[0] = c * sx
+      L[1] = s * sx
+      L[2] = -s * sy
+      L[3] = c * sy
+      L[4] = d[o + P.X] * dpr - ox
+      L[5] = d[o + P.Y] * dpr - oy
+      k = fs >= 0 ? 0 : 2
+    }
+    ctx.setTransform(L[0], L[1], L[2], L[3], L[4], L[5])
+    ctx.drawImage(this.atlas!.canvas, cells[k], cells[k + 1], sp.sw, sp.sh, -0.5, -0.5, 1, 1)
+  }
+
+  /**
+   * Pieces of cannons with a `clip`. Canvas 2D can't clip to the outside of a
+   * path, so per clip and canvas: draw the pieces on a scratch canvas, erase
+   * the shape there (destination-out, with the clip's own fill rule), and copy
+   * the touched region over. Exact for any path and fill rule, and a clip only
+   * ever hides its own cannon's pieces. They draw over that canvas's other pieces.
+   */
+  private drawClipped() {
+    const list = this.deferred
+    const d = this.pool.d
+    const dpr = this.dpr
+    const front = this.front!
+    for (let i = 0; i < list.length; i += 2) {
+      const first = list[i]
+      if (first < 0) continue
+      const id = d[first + P.CLIP]
+      const t = this.targets[d[first + P.LAYER]] ?? front
+      const slot = this.clips.get(id)!
+      const box = slot.box!
+      const W = t.canvas.width
+      const H = t.canvas.height
+      const sc = this.scratchFor(W, H)
+      sc.ox = t.ox
+      sc.oy = t.oy
+
+      // This clip's pieces on this canvas, and the device-pixel box they cover.
+      let x0 = Infinity
+      let y0 = Infinity
+      let x1 = -Infinity
+      let y1 = -Infinity
+      for (let j = i; j < list.length; j += 2) {
+        const o = list[j]
+        if (o < 0 || d[o + P.CLIP] !== id || (this.targets[d[o + P.LAYER]] ?? front) !== t) continue
+        list[j] = -1
+        this.drawPiece(sc, o, list[j + 1])
+        const L = this.lastM
+        const hx = (Math.abs(L[0]) + Math.abs(L[2])) / 2 + 2
+        const hy = (Math.abs(L[1]) + Math.abs(L[3])) / 2 + 2
+        if (L[4] - hx < x0) x0 = L[4] - hx
+        if (L[4] + hx > x1) x1 = L[4] + hx
+        if (L[5] - hy < y0) y0 = L[5] - hy
+        if (L[5] + hy > y1) y1 = L[5] + hy
+      }
+
+      const ctx = sc.ctx
+      const sx = (box.width / slot.vw) * dpr
+      const sy = (box.height / slot.vh) * dpr
+      ctx.globalCompositeOperation = 'destination-out'
+      ctx.globalAlpha = sc.alpha = 1
+      ctx.setTransform(sx, 0, 0, sy, (box.left - t.ox) * dpr - slot.vx * sx, (box.top - t.oy) * dpr - slot.vy * sy)
+      ctx.fill(slot.path, slot.rule)
+      ctx.globalCompositeOperation = 'source-over'
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+
+      const bx = Math.max(0, Math.floor(x0))
+      const by = Math.max(0, Math.floor(y0))
+      const bw = Math.min(W, Math.ceil(x1)) - bx
+      const bh = Math.min(H, Math.ceil(y1)) - by
+      if (bw > 0 && bh > 0) {
+        t.ctx.setTransform(1, 0, 0, 1, 0, 0)
+        if (t.alpha !== 1) t.ctx.globalAlpha = t.alpha = 1
+        t.ctx.drawImage(sc.canvas, bx, by, bw, bh, bx, by, bw, bh)
+      }
+      // Leave the scratch clean (it can be bigger than this canvas).
+      ctx.clearRect(bx, by, Math.min(sc.canvas.width, Math.ceil(x1)) - bx, Math.min(sc.canvas.height, Math.ceil(y1)) - by)
+    }
+    list.length = 0
+  }
+
+  private scratchFor(w: number, h: number) {
+    if (!this.scratch) {
+      const canvas = document.createElement('canvas')
+      this.scratch = { canvas, ctx: canvas.getContext('2d')!, ox: 0, oy: 0, alpha: 1 }
+    }
+    const s = this.scratch
+    if (s.canvas.width < w || s.canvas.height < h) {
+      s.canvas.width = Math.max(s.canvas.width, w)
+      s.canvas.height = Math.max(s.canvas.height, h)
+      s.alpha = 1 // resizing resets the context
+    }
+    return s
   }
 }
 
@@ -656,6 +832,13 @@ export function anchorTarget(anchor: Anchor): Element | DOMRect | null | undefin
 }
 
 type Box = { left: number; top: number; width: number; height: number }
+
+/** A clip's viewBox as [minX, minY, width, height], or null if it has no area. */
+export function clipViewBox(clip: CannonClip): [number, number, number, number] | null {
+  const v = clip.viewBox
+  const [x, y, w, h] = v.length === 4 ? v : [0, 0, v[0], v[1]]
+  return w > 0 && h > 0 ? [x, y, w, h] : null
+}
 const viewportBox = (): Box => ({ left: 0, top: 0, width: window.innerWidth, height: window.innerHeight })
 
 /**

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { anchorTarget } from '../core/engine'
-import { engine, mergeConfig, registry } from '../core/registry'
+import { engine, mergeConfig, registry, withCodeClips } from '../core/registry'
 import type { Anchor, ConfettiConfig } from '../core/types'
 
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
@@ -43,7 +43,7 @@ export function useConfetti(config?: ConfettiConfig, options: UseConfettiOptions
 
   const fire = useCallback((override?: ConfettiConfig) => {
     const { config, options } = latest.current
-    const edited = options.name ? registry().overrides.get(options.name) : undefined
+    const edited = options.name ? withCodeClips(registry().overrides.get(options.name), config) : undefined
     const a = options.anchor
     // Live, so a stream stops once its element is gone instead of carrying on from a stale box.
     const anchor = a == null || a === 'viewport' ? a : anchorNow

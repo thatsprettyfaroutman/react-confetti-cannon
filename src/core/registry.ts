@@ -60,6 +60,20 @@ export const globals = (): Globals => (g[KEY] ??= { engine: new Engine(), regist
 export const engine = () => globals().engine
 export const registry = () => globals().registry
 
+/**
+ * The editor's override for a cannon set, with each cannon's `clip` taken
+ * from the code. Clips are only ever edited in code, so a change there shows
+ * up even while editor tweaks are saved. Matched by index, as long as the
+ * override has as many cannons as the code; after adding or removing cannons
+ * in the editor, each keeps the clip it was saved with.
+ */
+export const withCodeClips = (edited: ConfettiConfig | undefined, code: ConfettiConfig | undefined) => {
+  const ec = edited?.cannons
+  const cc = code?.cannons
+  if (!ec || !cc || ec.length !== cc.length || ec.every((c, i) => c.clip === cc[i].clip)) return edited
+  return { ...edited, cannons: ec.map((c, i) => ({ ...c, clip: cc[i].clip })) }
+}
+
 /** Shallow merge that ignores `undefined`, so `{ burst: undefined }` doesn't wipe a value. */
 export const mergeConfig = (...layers: (ConfettiConfig | undefined)[]): ConfettiConfig => {
   const out: Record<string, unknown> = {}

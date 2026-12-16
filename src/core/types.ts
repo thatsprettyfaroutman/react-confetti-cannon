@@ -64,6 +64,28 @@ export interface Cannon {
    * speed between `minPower` and `power`. Default: `power × (1 − powerVariance)`.
    */
   minPower?: number
+  /**
+   * Hide this cannon's pieces wherever they're inside a shape on the anchor,
+   * e.g. the inside of a party popper, so they appear from its mouth. Cut
+   * precisely along the shape's edge, and redrawn on the anchor's current box
+   * every frame. Ignored when the anchor is the viewport, or once it's gone.
+   */
+  clip?: CannonClip
+}
+
+/** A shape on the anchor, in its own coordinates (see `Cannon.clip`). */
+export interface CannonClip {
+  /** SVG path data (the `d` attribute), in `viewBox` units. */
+  path: string
+  /**
+   * The path's coordinate box, stretched onto the anchor's box (like
+   * `preserveAspectRatio="none"`): `[width, height]`, or `[minX, minY, width,
+   * height]` as in an SVG `viewBox`. Use the image's own pixel size to trace
+   * over an `<img>`.
+   */
+  viewBox: [number, number] | [number, number, number, number]
+  /** How overlapping parts and holes count as inside. Default `'nonzero'`, as in SVG. */
+  fillRule?: 'nonzero' | 'evenodd'
 }
 
 export interface ConfettiConfig {

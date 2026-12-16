@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { DEFAULT_COLORS, defaults, FEATHER_DEFAULTS, resolveConfig } from '../core/defaults'
-import { anchorRect, anchorTarget, minPowerOf, type PreviewPath } from '../core/engine'
-import { engine, mergeConfig, registry, type RegistryEntry } from '../core/registry'
-import type { Anchor, Cannon, ColorSpec, ConfettiConfig, FeatherConfig, Paint, ResolvedConfig } from '../core/types'
+import { anchorRect, anchorTarget, clipViewBox, minPowerOf, type PreviewPath } from '../core/engine'
+import { engine, mergeConfig, registry, withCodeClips, type RegistryEntry } from '../core/registry'
+import type { Anchor, Cannon, CannonClip, ColorSpec, ConfettiConfig, FeatherConfig, Paint, ResolvedConfig } from '../core/types'
 import { PHYSICS_LABELS, physics, type PhysicsName } from '../presets/physics'
 import { styles as builtinStyles } from '../presets/styles'
 import { CSS } from './styles'
@@ -198,6 +198,9 @@ const withVolume = (sound: SoundSetting, volume: number): SoundSetting => {
 
 // --- code export --------------------------------------------------------------
 
+const clipCode = (c: CannonClip) =>
+  `{ path: '${c.path.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}', viewBox: [${c.viewBox.join(', ')}]${c.fillRule ? `, fillRule: '${c.fillRule}'` : ''} }`
+
 function toCode(cfg: Editable, code: ConfettiConfig | undefined, override?: Override) {
   const d = defaults()
   const lines = ['{']
@@ -208,7 +211,8 @@ function toCode(cfg: Editable, code: ConfettiConfig | undefined, override?: Over
   lines.push('  cannons: [')
   for (const c of cfg.cannons) {
     const min = round(minPowerOf(c, cfg.powerVariance), 0.05)
-    lines.push(`    { x: ${fmt(c.x)}, y: ${fmt(c.y)}, angle: ${fmt(c.angle)}, spread: ${fmt(c.spread)}, power: ${fmt(c.power)}, minPower: ${fmt(min)} },`)
+    const clip = c.clip ? `, clip: ${clipCode(c.clip)}` : ''
+    lines.push(`    { x: ${fmt(c.x)}, y: ${fmt(c.y)}, angle: ${fmt(c.angle)}, spread: ${fmt(c.spread)}, power: ${fmt(c.power)}, minPower: ${fmt(min)}${clip} },`)
   }
   lines.push('  ],')
   const motions = new Set((cfg.shapes ?? []).map((s) => cfg.motion ?? s.motion))
@@ -355,7 +359,7 @@ function EditorRoot({ hotkey = 'alt+c', defaultOpen = false, launcher = true }: 
 function useEditable(name: string, entry: RegistryEntry) {
   const reg = registry()
   const code = entry.config()
-  const override = reg.overrides.get(name)
+  const override = withCodeClips(reg.overrides.get(name), code) as Override | undefined
   const base = resolveConfig(code)
   const cfg = resolveConfig(code, override)
   const update = (patch: Partial<Editable> & { $style?: string; anchor?: string }) => saveOverride(name, { ...override, ...patch })
@@ -530,8 +534,23 @@ function Stage({ name, entry, autoFire }: { name: string; entry: RegistryEntry; 
         const edges = active
           ? [a1, a2].flatMap((a) => engine().preview({ ...merged, shapes: cfg.shapes.slice(0, 1) }, { ...c, angle: a }, o, [1]))
           : []
+        const vb = c.clip && !box.isViewport ? clipViewBox(c.clip) : null
         return (
           <g key={i} opacity={active ? 1 : 0.55}>
+            {vb && (
+              <path
+                d={c.clip!.path}
+                transform={`translate(${box.left} ${box.top}) scale(${box.width / vb[2]} ${box.height / vb[3]}) translate(${-vb[0]} ${-vb[1]})`}
+                fillRule={c.clip!.fillRule ?? 'nonzero'}
+                fill="rgba(255,255,255,0.1)"
+                stroke="rgba(255,255,255,0.75)"
+                strokeDasharray="3 3"
+                vectorEffect="non-scaling-stroke"
+                pointerEvents="none"
+              >
+                <title>Clip: pieces are hidden inside this shape</title>
+              </path>
+            )}
             {paths.map((p, j) => (
               <polyline
                 key={j}
